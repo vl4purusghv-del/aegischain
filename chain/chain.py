@@ -27,12 +27,14 @@ from chain.hashing import sha3
 from chain.transaction import Transaction
 
 # ==================== Токеномика ====================
-# В 10 раз больше биткоина, но всё так же дефицитно: жёсткий предел и halving.
+# Жёсткий лимит 21 000 000 за всю историю, включая genesis/резервы/награды.
+# 8 знаков: 21e6 * 1e8 = 2.1e15 минимальных единиц.
 UNIT = 100_000_000
-MAX_SUPPLY = 210_000_000 * UNIT      # 210 млн AEG (vs 21 млн BTC)
+MAX_SUPPLY = 21_000_000 * UNIT       # 2 100 000 000 000 000
 INITIAL_SUBSIDY = 50 * UNIT          # AEG за блок
-HALVING_INTERVAL = 210_000           # блоков между halving (~ как у BTC эпохи)
+HALVING_INTERVAL = 210_000
 HALVING_EPOCHS = 64
+MAX_U64 = 2**64 - 1
 
 
 def block_subsidy(height: int) -> int:
@@ -44,14 +46,19 @@ def block_subsidy(height: int) -> int:
     return INITIAL_SUBSIDY >> epoch
 
 
-def minted_before(height: int) -> int:
-    """Сколько уже намайнено до высоты height (детерминированно)."""
+def emitted_before(height: int) -> int:
+    """Намайнено наградами до высоты height (без premine), с потолком MAX_SUPPLY."""
     total = 0
     for h in range(1, height):
         total += block_subsidy(h)
         if total >= MAX_SUPPLY:
             return MAX_SUPPLY
     return min(total, MAX_SUPPLY)
+
+
+def emission_capacity(premine: int) -> int:
+    """Сколько ещё можно выпустить наградами с учётом premine."""
+    return max(0, MAX_SUPPLY - premine)
 
 
 @dataclass
@@ -77,6 +84,10 @@ class Chain:
     def create(cls, chain_id: str, genesis_alloc: dict[str, int], genesis_ts: float = 0.0) -> "Chain":
         c = cls(chain_id=chain_id)
         c.premine = sum(genesis_alloc.values())
+        if c.premine < 0 or c.premine > MAX_SUPPLY:
+            raise BlockValidationError("genesis premine exceeds MAX_SUPPLY")
+        if any(b < 0 for b in genesis_alloc.values()):
+            raise BlockValidationError("negative genesis balance")
         header = BlockHeader(
             version=1, height=0, prev_hash=GENESIS_PREV,
             merkle_root=sha3(b"genesis").hex(), timestamp=genesis_ts,
@@ -108,10 +119,15 @@ class Chain:
         return sum(16 ** b.header.difficulty for b in [block, *self.ancestors(block)])
 
     def best_block(self) -> Block:
-        """Ветка с максимальной накопленной работой (тай-брейк — меньший хеш)."""
+        """Ветка с максимальной работой; предпочтение — содержащим финальность."""
+        pool = list(self.blocks.values())
+        if self.finalized_hash:
+            fin = [b for b in pool if self._has_ancestor(b, self.finalized_hash)]
+            if fin:
+                pool = fin
         best: Block | None = None
         best_key: tuple[int, str] | None = None
-        for b in self.blocks.values():
+        for b in pool:
             key = (self.cumulative_work(b), b.hash())
             if best_key is None or key[0] > best_key[0] or (key[0] == best_key[0] and key[1] < best_key[1]):
                 best, best_key = b, key
@@ -135,27 +151,47 @@ class Chain:
     def balance(self, address: str) -> int:
         return self.state_at(self.best_block().hash()).get(address, Account()).balance
 
+    def state_root(self, state: dict[str, Account]) -> str:
+        """Детерминированный корень состояния (сортировка по адресу)."""
+        h = sha3(b"state-root")
+        for addr in sorted(state):
+            acc = state[addr]
+            h = sha3(h + addr.encode() + acc.balance.to_bytes(16, "big") + acc.nonce.to_bytes(16, "big"))
+        return h.hex()
+
+    def preview_state(self, block: Block) -> dict[str, Account]:
+        state = {k: Account(v.balance, v.nonce) for k, v in self.state_at(block.header.prev_hash).items()}
+        self._apply_txs(state, block)
+        return state
+
     def nonce_of(self, address: str) -> int:
         return self.state_at(self.best_block().hash()).get(address, Account()).nonce
 
     def audit_supply(self) -> dict:
-        """Аудит эмиссии: балансы == премайн + намайнено - сожжено."""
+        """Аудит: balances == premine + emitted - burned; issued <= MAX."""
         tip = self.best_block()
         state = self.state_at(tip.hash())
         total = sum(a.balance for a in state.values())
-        minted = min(minted_before(tip.header.height + 1), MAX_SUPPLY)
+        emitted = min(emitted_before(tip.header.height + 1), emission_capacity(self.premine))
+        issued = self.premine + emitted
         burned = 0
         for b in [tip, *self.ancestors(tip)]:
             for tx in b.transactions:
                 burned += tx.fee - tx.fee // 2
-        expected = self.premine + minted - burned
+        outstanding = issued - burned
+        ok = (
+            0 <= burned <= issued <= MAX_SUPPLY
+            and total == outstanding
+        )
         return {
             "total_balances": total,
             "premine": self.premine,
-            "minted": minted,
+            "emitted": emitted,
+            "issued": issued,
             "burned": burned,
-            "expected": expected,
-            "ok": total == expected,
+            "outstanding": outstanding,
+            "max_supply": MAX_SUPPLY,
+            "ok": ok,
             "finalized_height": self.finalized_height(),
         }
 
@@ -174,7 +210,8 @@ class Chain:
             self._apply_tx(work, tx)
         # coinbase: субсидия (с учётом cap) + половина комиссий; половина сжигается
         height = block.header.height
-        subsidy = min(block_subsidy(height), MAX_SUPPLY - minted_before(height))
+        capacity_left = emission_capacity(self.premine) - emitted_before(height)
+        subsidy = min(block_subsidy(height), max(0, capacity_left))
         fees = sum(tx.fee for tx in block.transactions)
         reward = subsidy + fees // 2
         if reward:
@@ -232,6 +269,15 @@ class Chain:
             senders.add(tx.sender)
         if len(block.transactions) > 1000:
             raise BlockValidationError("block too large")
+        # coinbase (как в _apply_txs) — иначе state root разойдётся
+        capacity_left = emission_capacity(self.premine) - emitted_before(h.height)
+        subsidy = min(block_subsidy(h.height), max(0, capacity_left))
+        fees = sum(tx.fee for tx in block.transactions)
+        reward = subsidy + fees // 2
+        if reward:
+            state.setdefault(h.miner, Account()).balance += reward
+        if h.state_root and self.state_root(state) != h.state_root:
+            raise BlockValidationError("bad state root")
 
     def expected_difficulty(self, parent: Block) -> int:
         if parent.header.height == 0:
@@ -255,6 +301,15 @@ class Chain:
         b = self.blocks.get(block_hash)
         return b is not None and b.header.height <= self.finalized_height()
 
+    def _has_ancestor(self, block: Block, target_hash: str) -> bool:
+        cur = block
+        while True:
+            if cur.hash() == target_hash:
+                return True
+            if cur.header.height == 0:
+                return False
+            cur = self.blocks[cur.header.prev_hash]
+
     def _advance_finality(self) -> None:
         cur = self.best_block()
         for _ in range(self.finality_depth):
@@ -267,6 +322,8 @@ class Chain:
     # ---------------- добавление ----------------
 
     def add_block(self, block: Block, now: float | None = None) -> bool:
+        if block.hash() in self.blocks:
+            return True  # идемпотентно (повторная доставка/дубликат)
         self.validate_block(block, now)
         best = self.best_block()
         current_best_work = self.cumulative_work(best)
@@ -278,8 +335,8 @@ class Chain:
             depth = best.header.height - fork_ancestor.header.height
             if depth > self.max_reorg_depth:
                 return False
-            # нельзя откатывать уже финализированные блоки
-            if fork_ancestor.header.height < self.finalized_height():
+            # нельзя откатывать уже финализированные блоки (по идентичности)
+            if self.finalized_hash and not self._has_ancestor(parent, self.finalized_hash):
                 return False
 
         bh = block.hash()

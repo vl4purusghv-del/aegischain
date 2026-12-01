@@ -10,7 +10,8 @@ from chain.hashing import hash_hex, sha3
 from chain.transaction import Transaction
 
 GENESIS_PREV = "0" * 64
-MAX_TARGET_BITS = 12          # минимальная сложность
+MAX_TARGET_BITS = 3           # минимальная сложность (devnet)
+MAX_DIFFICULTY = 6            # потолок сложности
 TARGET_BLOCK_SECONDS = 15
 RETARGET_INTERVAL = 10
 MAX_FUTURE_DRIFT = 120        # секунд в будущее
@@ -113,7 +114,7 @@ def retarget(last_difficulty: int, actual_seconds: float, blocks: int) -> int:
         actual_seconds = 1
     ratio = expected / actual_seconds
     new = round(last_difficulty * ratio)
-    new = max(MAX_TARGET_BITS, min(new, last_difficulty * 4, last_difficulty + 8))
+    new = max(MAX_TARGET_BITS, min(new, last_difficulty * 4, last_difficulty + 8, MAX_DIFFICULTY))
     return new
 
 

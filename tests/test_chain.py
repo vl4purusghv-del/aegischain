@@ -183,6 +183,23 @@ def test_tampered_pow_rejected():
         chain.add_block(b)
 
 
+def test_state_root_set_and_enforced():
+    from chain.mempool import Mempool
+    from chain.miner import build_block
+    chain, miner = _chain()
+    b = build_block(chain, Mempool(), miner.address)
+    assert len(b.header.state_root) == 64
+    b.mine()
+    chain.add_block(b)
+    # подмена state root
+    chain2, miner2 = _chain()
+    b2 = build_block(chain2, Mempool(), miner2.address)
+    b2.header.state_root = "0" * 64
+    b2.mine()
+    with pytest.raises(BlockValidationError):
+        chain2.add_block(b2)
+
+
 def test_tampered_merkle_rejected():
     chain, miner = _chain()
     a, b = HybridKeypair.generate(), HybridKeypair.generate()
@@ -222,9 +239,9 @@ def test_reorg_to_heavier_fork():
 
 
 def test_retarget_bounds():
-    assert retarget(20, 15 * 10, 10) == 20          # идеально
-    assert retarget(20, 1, 10) <= 20 + 8            # быстрее → сложнее, с лимитом
-    assert retarget(20, 10_000, 10) >= 20 // 4      # медленнее → проще, с лимитом
+    assert retarget(5, 15 * 10, 10) == 5           # идеально
+    assert retarget(5, 1, 10) <= 6                 # быстрее → сложнее, с потолком
+    assert retarget(5, 10_000, 10) >= 3            # медленнее → проще, с полом
 
 
 # ==================== токеномика ====================
@@ -238,9 +255,9 @@ def test_subsidy_halving():
 
 
 def test_max_supply_cap():
-    from chain.chain import MAX_SUPPLY, minted_before, UNIT
-    assert MAX_SUPPLY == 210_000_000 * UNIT
-    assert minted_before(1_000_000) <= MAX_SUPPLY
+    from chain.chain import MAX_SUPPLY, emitted_before, UNIT
+    assert MAX_SUPPLY == 21_000_000 * UNIT
+    assert emitted_before(200_000) <= MAX_SUPPLY
 
 
 def test_coinbase_rewards_miner():
@@ -270,6 +287,33 @@ def test_supply_invariant_holds():
     assert audit["ok"] and audit["burned"] > 0
 
 
+def test_genesis_premine_exactly_max_ok():
+    from chain.chain import MAX_SUPPLY
+    miner = HybridKeypair.generate()
+    c = Chain.create(CID, {miner.address: MAX_SUPPLY})
+    assert c.premine == MAX_SUPPLY
+
+
+def test_genesis_premine_over_max_rejected():
+    from chain.chain import MAX_SUPPLY
+    from chain.errors import BlockValidationError
+    miner = HybridKeypair.generate()
+    with pytest.raises(BlockValidationError):
+        Chain.create(CID, {miner.address: MAX_SUPPLY + 1})
+
+
+def test_no_subsidy_when_capacity_full():
+    from chain.chain import MAX_SUPPLY
+    miner = HybridKeypair.generate()
+    chain = Chain.create(CID, {miner.address: MAX_SUPPLY})
+    before = chain.balance(miner.address)
+    b = _mine(chain, [], miner.address)
+    chain.add_block(b)
+    # premine уже = MAX, субсидии нет; баланс не растёт
+    assert chain.balance(miner.address) == before
+    chain.check_supply_invariant()
+
+
 def test_finality_advances():
     chain, miner = _chain()
     for _ in range(8):
@@ -291,7 +335,7 @@ def test_finality_blocks_deep_reorg():
     from chain.block import next_timestamp
     for h in range(1, 13):
         parent = chain.blocks[cur]
-        b = Block(BlockHeader(1, h, cur, "", next_timestamp(parent.header.timestamp),
+        b = Block(BlockHeader(1, h, cur, "", next_timestamp(parent.header.timestamp) + h,
                               chain.expected_difficulty(parent), 0, miner.address), [])
         b.header.merkle_root = b.merkle_root(); b.mine()
         if not chain.add_block(b):

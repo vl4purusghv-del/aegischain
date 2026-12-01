@@ -6,11 +6,12 @@ from __future__ import annotations
 
 import threading
 
-from chain.chain import MAX_SUPPLY, UNIT, Chain, block_subsidy, minted_before
+from chain.chain import MAX_SUPPLY, UNIT, Chain, block_subsidy, emitted_before, emission_capacity
 from chain.errors import ChainError
 from chain.keys import HybridKeypair
 from chain.mempool import Mempool
 from chain.miner import mine_and_add
+from chain.store import load_chain, save_chain
 from chain.transaction import Transaction
 from chain.wallet import Wallet
 
@@ -28,14 +29,46 @@ def kp_sign_tx(kp, chain_id, recipient, amount, fee, nonce, memo="", secret=""):
 
 
 class ChainService:
-    def __init__(self):
+    def __init__(self, data_dir: str | None = None):
+        import json
+        import os
+        from pathlib import Path
+
         self._lock = threading.RLock()
-        # ключи узла (майнер) — создаются при старте
-        self.miner = HybridKeypair.generate(height=6)
-        self.faucet = HybridKeypair.generate(height=6)
-        self.wallets: dict[str, HybridKeypair] = {}
-        self.chain = Chain.create(CHAIN_ID, {self.faucet.address: PREMINE}, genesis_ts=0.0)
+        self._dir = Path(data_dir) if data_dir else Path(__file__).resolve().parent.parent.parent / "data"
+        self._dir.mkdir(parents=True, exist_ok=True)
+        self._chain_file = self._dir / "chain_state.json"
+        self._keys_file = self._dir / "node_keys.json"
+
+        loaded = load_chain(self._chain_file) if self._chain_file.exists() else None
+        if loaded is not None and self._keys_file.exists():
+            self.chain = loaded
+            keys = json.loads(self._keys_file.read_text(encoding="utf-8"))
+            self.miner = HybridKeypair.import_key(keys["miner"])
+            self.faucet = HybridKeypair.import_key(keys["faucet"])
+            self.wallets = {a: HybridKeypair.import_key(k) for a, k in keys.get("wallets", {}).items()}
+        else:
+            self.miner = HybridKeypair.generate(height=6)
+            self.faucet = HybridKeypair.generate(height=6)
+            self.wallets = {}
+            self.chain = Chain.create(CHAIN_ID, {self.faucet.address: PREMINE}, genesis_ts=0.0)
+            self._save()
         self.mempool = Mempool()
+        self._save()
+
+    def _save(self) -> None:
+        import json
+        import os
+
+        save_chain(self.chain, self._chain_file)
+        keys = {
+            "miner": self.miner.export(),
+            "faucet": self.faucet.export(),
+            "wallets": {a: k.export() for a, k in self.wallets.items()},
+        }
+        tmp = self._keys_file.with_suffix(".tmp")
+        tmp.write_text(json.dumps(keys), encoding="utf-8")
+        os.replace(tmp, self._keys_file)
 
     # ---------------- кошельки ----------------
 
@@ -43,6 +76,7 @@ class ChainService:
         with self._lock:
             kp = HybridKeypair.generate(height=6)
             self.wallets[kp.address] = kp
+            self._save()
             return kp.address
 
     def wallet(self, address: str) -> HybridKeypair | None:
@@ -57,7 +91,7 @@ class ChainService:
     def info(self) -> dict:
         with self._lock:
             tip = self.chain.best_block()
-            mined = minted_before(tip.header.height + 1)
+            emitted = emitted_before(tip.header.height + 1)
             audit = self.chain.audit_supply()
             return {
                 "chain_id": self.chain.chain_id,
@@ -73,8 +107,10 @@ class ChainService:
                 "tokenomics": {
                     "max_supply": MAX_SUPPLY,
                     "premine": PREMINE,
-                    "mined": mined,
-                    "remaining": max(0, MAX_SUPPLY - mined),
+                    "issued": audit["issued"],
+                    "burned": audit["burned"],
+                    "outstanding": audit["outstanding"],
+                    "capacity": emission_capacity(PREMINE),
                     "block_subsidy": block_subsidy(tip.header.height + 1),
                     "halving_interval": 210_000,
                 },
@@ -99,6 +135,7 @@ class ChainService:
     def mine(self, max_txs: int = 500) -> dict:
         with self._lock:
             block = mine_and_add(self.chain, self.mempool, self.miner.address, max_iters=2_000_000)
+            self._save()
             return block.to_dict()
 
     def chain_dump(self, limit: int = 50) -> list[dict]:
@@ -115,7 +152,10 @@ class ChainService:
 
     def add_external_block(self, block) -> bool:
         with self._lock:
-            return self.chain.add_block(block)
+            ok = self.chain.add_block(block)
+            if ok:
+                self._save()
+            return ok
 
     # ---------------- faucet ----------------
 

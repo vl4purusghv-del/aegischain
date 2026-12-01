@@ -20,6 +20,7 @@ def build_block(chain: Chain, mempool: Mempool, miner: str, limit: int = 500) ->
     txs = mempool.select(limit)
     block = Block(header, txs)
     block.header.merkle_root = block.merkle_root()
+    block.header.state_root = chain.state_root(chain.preview_state(block))
     return block
 
 

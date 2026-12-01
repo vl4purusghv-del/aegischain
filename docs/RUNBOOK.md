@@ -1,0 +1,59 @@
+# RUNBOOK (devnet)
+
+Рабочая директория: `C:\Users\Владислав\ai-crypto-shield`.
+
+## Установка
+
+```powershell
+python -m pip install -r requirements.txt
+alembic upgrade head
+```
+
+## Запуск узла/API
+
+```powershell
+$env:PYTHONPATH="$PWD"
+python main.py server
+```
+Консоль: http://127.0.0.1:8443/ · лендинг: /about · OpenAPI: /docs
+
+## Проверки
+
+```powershell
+python -m pytest
+python main.py attack
+```
+
+## Деньги и цепочка (API)
+
+```powershell
+# регистрация/логин → TOKEN
+curl -s localhost:8443/api/v1/auth/register -H 'Content-Type: application/json' -d '{"email":"me@x.io","password":"Str0ngPass1"}'
+# кошелёк, faucet, майнинг
+curl -X POST localhost:8443/api/v1/chain/wallet  -H "Authorization: Bearer $TOKEN"
+curl -X POST localhost:8443/api/v1/chain/faucet  -H "Authorization: Bearer $TOKEN" -d '{"address":"<addr>"}'
+curl -X POST localhost:8443/api/v1/chain/mine    -H "Authorization: Bearer $TOKEN"
+curl       localhost:8443/api/v1/chain/supply-audit
+```
+
+## Персистентность
+
+Состояние: `data/chain_state.json`, ключи узла: `data/node_keys.json`.
+Оба сохраняются после майнинга/блоков. Сброс devnet — удалить оба файла (ключи и
+история пропадут) при остановленном узле.
+
+## Диагностика
+
+```powershell
+curl localhost:8443/api/v1/chain/info
+curl localhost:8443/api/v1/network/health
+```
+
+## Остановка
+
+`Ctrl+C`. Файлы уже на диске (атомарная запись).
+
+## Ограничения
+
+- Один процесс, без P2P-межхоста. Перезапуск с теми же файлами сохраняет историю.
+- Ключи в JSON без шифрования (TODO: зашифрованный backup).

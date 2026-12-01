@@ -33,6 +33,14 @@ async def _fresh_db():
     from app.config import settings
     for sub in ("behavioral_profiles", "wallet_profiles"):
         shutil.rmtree(settings.DATA_DIR / sub, ignore_errors=True)
+    # сброс персистентной цепочки и синглтона сервиса
+    for name in ("chain_state.json", "node_keys.json"):
+        (settings.DATA_DIR / name).unlink(missing_ok=True)
+    try:
+        import app.services.chain_service as cs
+        cs._service = None
+    except Exception:
+        pass
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
