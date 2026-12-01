@@ -1,13 +1,26 @@
-"""AegisChain — кошелёк (гибридные ключи на диске) и подпись транзакций."""
+"""AegisChain — кошелёк (гибридные ключи на диске), подпись и зашифрованный backup."""
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 from pathlib import Path
 
+from cryptography.fernet import Fernet, InvalidToken
+from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+from cryptography.hazmat.primitives import hashes
+
 from chain.keys import HybridKeypair
 from chain.transaction import Transaction
+
+PBKDF2_ITERS = 200_000
+SALT_LEN = 16
+
+
+def _fernet(password: str, salt: bytes) -> Fernet:
+    kdf = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt, iterations=PBKDF2_ITERS)
+    return Fernet(base64.urlsafe_b64encode(kdf.derive(password.encode())))
 
 
 class Wallet:
@@ -46,6 +59,29 @@ class Wallet:
             os.chmod(self.path, 0o600)
         except OSError:
             pass
+
+    # ---------------- зашифрованный backup ----------------
+
+    def export_encrypted(self, password: str) -> dict:
+        salt = os.urandom(SALT_LEN)
+        token = _fernet(password, salt).encrypt(json.dumps(self.kp.export()).encode())
+        return {
+            "version": 1,
+            "kdf": f"pbkdf2-sha256-{PBKDF2_ITERS}",
+            "salt": salt.hex(),
+            "ciphertext": token.decode(),
+        }
+
+    @classmethod
+    def load_encrypted(cls, blob: dict, password: str) -> "Wallet":
+        if blob.get("version") != 1:
+            raise ValueError("unsupported backup version")
+        salt = bytes.fromhex(blob["salt"])
+        try:
+            raw = _fernet(password, salt).decrypt(blob["ciphertext"].encode())
+        except InvalidToken:
+            raise ValueError("wrong password or corrupt backup")
+        return cls(HybridKeypair.import_key(json.loads(raw)))
 
     def sign(self, chain_id: str, recipient: str, amount: int, fee: int, nonce: int,
              memo: str = "", secret: str = "") -> Transaction:

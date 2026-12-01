@@ -38,6 +38,12 @@ async def health():
             "outbound": manager.outbound_count(), "subnets": manager.subnet_count()}
 
 
+@router.get("/observer")
+async def observer_status():
+    from app.agents.observer import observer
+    return observer.status()
+
+
 @router.post("/peers")
 async def add_peer(payload: PeerReq, user: CurrentUser):
     ok, detail = manager.add(payload.url, payload.direction)

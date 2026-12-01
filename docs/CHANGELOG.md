@@ -10,7 +10,9 @@
 
 ### Added
 - `chain/store.py`: атомарный снапшот/восстановление цепочки и ключей.
-- Персистентность сервиса (save после майнинга/блоков/кошельков); тест рестарта.
+- Сетевой агент-наблюдатель без ИИ (правила, обратимое троттлинг-право, 429).
+- Зашифрованный backup ключей (PBKDF2-SHA256 200k + Fernet) и CLI backup/restore.
+- Персистентность сервиса; тест рестарта; observer-тесты; wallet-backup-тесты.
 - Границы MAX±1, premine-cap, capacity, state-root, snapshot-тесты.
 - AGENT_STATE / BACKLOG / THREAT_MODEL / RUNBOOK / TEST_REPORT.
 

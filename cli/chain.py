@@ -58,5 +58,30 @@ def blocks(limit: int = 10):
         typer.echo(f"#{b['header']['height']} {b['hash'][:16]} txs={len(b['transactions'])}")
 
 
+@app.command()
+def backup(wallet: str, out: str, password: str):
+    """Зашифрованный backup ключа кошелька в файл."""
+    import json
+    from chain.wallet import Wallet
+    kp = get_chain_service().wallet(wallet)
+    if kp is None:
+        raise typer.BadParameter("unknown wallet")
+    blob = Wallet(kp).export_encrypted(password)
+    open(out, "w", encoding="utf-8").write(json.dumps(blob))
+    typer.echo(f"backup written: {out}")
+
+
+@app.command()
+def restore(backup_file: str, password: str):
+    """Восстановить кошелёк из зашифрованного backup."""
+    import json
+    from chain.wallet import Wallet
+    blob = json.loads(open(backup_file, encoding="utf-8").read())
+    w = Wallet.load_encrypted(blob, password)
+    get_chain_service().wallets[w.address] = w.kp
+    get_chain_service()._save()
+    typer.echo(f"restored: {w.address}")
+
+
 if __name__ == "__main__":
     app()

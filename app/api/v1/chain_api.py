@@ -6,7 +6,9 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
 from app.api.deps import CurrentUser
+from app.agents.observer import observer
 from app.services.chain_service import UNIT, get_chain_service
+from app.services.events import notify
 from chain.block import Block
 from chain.errors import ChainError
 from chain.transaction import Transaction
@@ -82,6 +84,8 @@ async def faucet(payload: FaucetReq):
 
 @router.post("/tx/sign")
 async def sign_tx(payload: TxSignReq, user: CurrentUser):
+    if observer.throttled():
+        raise HTTPException(429, f"mempool throttled {observer.throttle_left()}s")
     svc = get_chain_service()
     try:
         txid = svc.sign_and_submit(
@@ -89,19 +93,32 @@ async def sign_tx(payload: TxSignReq, user: CurrentUser):
             round(payload.amount * UNIT), round(payload.fee * UNIT),
             payload.memo, payload.secret,
         )
-        return {"txid": txid, "status": "submitted"}
     except ChainError as e:
         raise HTTPException(400, str(e))
+    alerts = observer.on_tx(svc.mempool.size())
+    if alerts:
+        import asyncio
+        for a in alerts:
+            asyncio.create_task(notify(user.id, a["level"], a["title"], a["body"]))
+    return {"txid": txid, "status": "submitted"}
 
 
 @router.post("/tx/raw")
-async def raw_tx(payload: RawTxReq):
+async def raw_tx(payload: RawTxReq, user: CurrentUser):
+    if observer.throttled():
+        raise HTTPException(429, f"mempool throttled {observer.throttle_left()}s")
     try:
         tx = Transaction.from_dict(payload.tx)
         txid = get_chain_service().submit(tx)
-        return {"txid": txid, "status": "submitted"}
     except (ChainError, KeyError, ValueError) as e:
         raise HTTPException(400, str(e))
+    svc = get_chain_service()
+    alerts = observer.on_tx(svc.mempool.size())
+    if alerts:
+        import asyncio
+        for a in alerts:
+            asyncio.create_task(notify(user.id, a["level"], a["title"], a["body"]))
+    return {"txid": txid, "status": "submitted"}
 
 
 @router.post("/mine")
@@ -113,6 +130,8 @@ async def mine(user: CurrentUser):
     except ChainError as e:
         raise HTTPException(400, str(e))
     asyncio.create_task(manager.broadcast_block(block))
+    for a in observer.on_block(len(block["transactions"])):
+        asyncio.create_task(notify(user.id, a["level"], a["title"], a["body"]))
     return block
 
 

@@ -32,6 +32,20 @@
 Проверяет: устаревший nonce, чужой `chain_id`, низкую комиссию, отсутствие
 commit-reveal. Возвращает severity (`info`/`warn`/`critical`) и действия.
 
+## Наблюдатель сети (без ИИ)
+
+`app/agents/observer.py` — правила над счётчиками: всплеск tx, перегрузка мемпула,
+крупный блок, высокий процент отклонённых. Права ограничены и обратимы: только
+локальный троттлинг RPC на 60 с и уведомление; консенсус не меняется. Работает
+при отключённом ИИ. Статус: `GET /api/v1/network/observer`. При троттлинге tx-
+эндпоинты отдают 429.
+
+## Backup
+
+`app`-независимо: `Wallet.export_encrypted(password)` / `load_encrypted` —
+PBKDF2-SHA256(200k)+Fernet, случайная соль. CLI: `python cli/chain.py backup <addr> <out> <pass>`,
+`restore <file> <pass>`.
+
 ## API
 
 ```
