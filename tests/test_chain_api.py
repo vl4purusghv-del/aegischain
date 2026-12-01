@@ -1,0 +1,75 @@
+"""Тесты API AegisChain (через сервис узла)."""
+
+from __future__ import annotations
+
+import pytest
+
+
+@pytest.mark.asyncio
+async def test_chain_info(auth_client):
+    r = await auth_client.get("/api/v1/chain/info")
+    assert r.status_code == 200
+    assert r.json()["height"] >= 0
+
+
+@pytest.mark.asyncio
+async def test_wallet_faucet_mine_flow(auth_client):
+    a = await auth_client.post("/api/v1/chain/wallet")
+    assert a.status_code == 201
+    addr = a.json()["address"]
+
+    r = await auth_client.post("/api/v1/chain/faucet", json={"address": addr})
+    assert r.status_code == 200
+
+    r = await auth_client.post("/api/v1/chain/mine")
+    assert r.status_code == 200
+    assert r.json()["header"]["height"] >= 1
+
+    r = await auth_client.get(f"/api/v1/chain/balance/{addr}")
+    assert r.status_code == 200
+    assert r.json()["balance_units"] > 0
+
+
+@pytest.mark.asyncio
+async def test_sign_and_send(auth_client):
+    a = (await auth_client.post("/api/v1/chain/wallet")).json()["address"]
+    b = (await auth_client.post("/api/v1/chain/wallet")).json()["address"]
+    await auth_client.post("/api/v1/chain/faucet", json={"address": a})
+    await auth_client.post("/api/v1/chain/mine")
+
+    r = await auth_client.post("/api/v1/chain/tx/sign", json={
+        "wallet": a, "recipient": b, "amount": 5, "fee": 0.0001,
+    })
+    assert r.status_code == 200
+    assert "txid" in r.json()
+
+
+@pytest.mark.asyncio
+async def test_send_unknown_wallet(auth_client):
+    r = await auth_client.post("/api/v1/chain/tx/sign", json={
+        "wallet": "aegis1deadbeefdeadbeefdeadbeefdeadbeefdead",
+        "recipient": "aegis1deadbeefdeadbeefdeadbeefdeadbeefdead",
+        "amount": 1,
+    })
+    assert r.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_wallet_requires_auth(client):
+    r = await client.post("/api/v1/chain/wallet")
+    assert r.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_supply_audit(auth_client):
+    await auth_client.post("/api/v1/chain/mine")
+    r = await auth_client.get("/api/v1/chain/supply-audit")
+    assert r.status_code == 200
+    assert r.json()["ok"] is True
+
+
+@pytest.mark.asyncio
+async def test_chain_info_has_finality(auth_client):
+    r = await auth_client.get("/api/v1/chain/info")
+    assert r.status_code == 200
+    assert "finalized_height" in r.json()

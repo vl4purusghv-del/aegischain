@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>AI Crypto Shield — Settings</title>
+  <style>
+    body { font: 14px system-ui; background: #0a0e17; color: #e5e7eb; max-width: 480px; margin: 40px auto; padding: 20px; }
+    h2 { background: linear-gradient(135deg,#3b82f6,#8b5cf6); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    label { display: block; margin-top: 16px; color: #9ca3af; font-size: 13px; }
+    input { width: 100%; padding: 10px; margin-top: 6px; background: #0f1119; border: 1px solid #1f2937; border-radius: 8px; color: #e5e7eb; box-sizing: border-box; }
+    button { margin-top: 20px; padding: 10px 20px; border: 0; border-radius: 8px; background: #3b82f6; color: #fff; font-weight: 600; cursor: pointer; }
+    .note { color: #6b7280; font-size: 12px; margin-top: 16px; }
+    .ok { color: #6ee7b7; }
+  </style>
+</head>
+<body>
+  <h2>🛡️ AI Crypto Shield — Settings</h2>
+  <label>API base URL</label>
+  <input id="apiBase" placeholder="http://127.0.0.1:8443" />
+  <label>Access token (JWT)</label>
+  <input id="token" placeholder="Paste access_token from /api/v1/auth/login" />
+  <button id="save">Save</button>
+  <div class="note" id="msg"></div>
+  <div class="note">Get a token: POST /api/v1/auth/login with your email &amp; password, copy <code>access_token</code>.</div>
+  <script src="options.js"></script>
+</body>
+</html>

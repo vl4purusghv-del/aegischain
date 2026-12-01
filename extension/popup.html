@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <style>
+    body { width: 320px; margin: 0; font: 13px/1.4 system-ui; background: #0a0e17; color: #e5e7eb; }
+    .head { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid #1f2937; }
+    .logo { font-weight: 800; background: linear-gradient(135deg,#3b82f6,#8b5cf6); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    .body { padding: 16px; }
+    .host { font-family: monospace; font-size: 12px; color: #9ca3af; word-break: break-all; }
+    .verdict { margin-top: 10px; padding: 10px 12px; border-radius: 8px; font-weight: 600; }
+    .safe { background: rgba(16,185,129,.15); color: #6ee7b7; border: 1px solid rgba(16,185,129,.35); }
+    .warn { background: rgba(245,158,11,.15); color: #fcd34d; border: 1px solid rgba(245,158,11,.35); }
+    .danger { background: rgba(239,68,68,.15); color: #fca5a5; border: 1px solid rgba(239,68,68,.35); }
+    .factor { font-size: 12px; color: #9ca3af; margin-top: 6px; }
+    button { width: 100%; margin-top: 12px; padding: 9px; border: 0; border-radius: 8px; background: #3b82f6; color: #fff; font-weight: 600; cursor: pointer; }
+    .muted { color: #6b7280; font-size: 12px; margin-top: 10px; }
+    a { color: #93c5fd; }
+  </style>
+</head>
+<body>
+  <div class="head"><span class="logo">🛡️ AI Crypto Shield</span></div>
+  <div class="body">
+    <div class="host" id="host">…</div>
+    <div id="result"></div>
+    <button id="recheck">Re-check this page</button>
+    <div class="muted" id="status"></div>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

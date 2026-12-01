@@ -1,0 +1,127 @@
+"""AegisChain — API-роутер (кошельки, транзакции, блоки, майнинг)."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, HTTPException, status
+from pydantic import BaseModel, Field
+
+from app.api.deps import CurrentUser
+from app.services.chain_service import UNIT, get_chain_service
+from chain.block import Block
+from chain.errors import ChainError
+from chain.transaction import Transaction
+
+router = APIRouter(prefix="/chain", tags=["AegisChain"])
+
+
+class FaucetReq(BaseModel):
+    address: str = Field(min_length=6)
+
+
+class TxSignReq(BaseModel):
+    wallet: str = Field(min_length=6)
+    recipient: str = Field(min_length=6)
+    amount: float = Field(gt=0, description="Сумма в AEG")
+    fee: float = Field(default=0.0001, ge=0, description="Комиссия в AEG")
+    memo: str = ""
+    secret: str = Field(default="", description="Секрет для commit-reveal анти-фронтраннинга")
+
+
+class RawTxReq(BaseModel):
+    tx: dict
+
+
+@router.get("/info")
+async def info():
+    return get_chain_service().info()
+
+
+@router.get("/blocks")
+async def blocks(limit: int = 20):
+    return get_chain_service().chain_dump(min(limit, 100))
+
+
+@router.get("/balance/{address}")
+async def balance(address: str):
+    svc = get_chain_service()
+    return {"address": address, "balance_units": svc.balance(address),
+            "balance_aeg": svc.balance(address) / UNIT}
+
+
+@router.get("/nonce/{address}")
+async def nonce(address: str):
+    return {"address": address, "nonce": get_chain_service().nonce(address)}
+
+
+@router.get("/mempool")
+async def mempool():
+    svc = get_chain_service()
+    return {"size": svc.mempool.size(),
+            "txs": [t.to_dict() for t in svc.mempool.all()]}
+
+
+@router.get("/supply-audit")
+async def supply_audit():
+    return get_chain_service().chain.audit_supply()
+
+
+@router.post("/wallet", status_code=status.HTTP_201_CREATED)
+async def create_wallet(user: CurrentUser):
+    svc = get_chain_service()
+    addr = svc.create_wallet()
+    return {"address": addr, "note": "Hybrid Ed25519+PQ key. Keep it secret; keys live in node memory."}
+
+
+@router.post("/faucet")
+async def faucet(payload: FaucetReq):
+    try:
+        return get_chain_service().faucet_drip(payload.address)
+    except ChainError as e:
+        raise HTTPException(400, str(e))
+
+
+@router.post("/tx/sign")
+async def sign_tx(payload: TxSignReq, user: CurrentUser):
+    svc = get_chain_service()
+    try:
+        txid = svc.sign_and_submit(
+            payload.wallet, payload.recipient,
+            round(payload.amount * UNIT), round(payload.fee * UNIT),
+            payload.memo, payload.secret,
+        )
+        return {"txid": txid, "status": "submitted"}
+    except ChainError as e:
+        raise HTTPException(400, str(e))
+
+
+@router.post("/tx/raw")
+async def raw_tx(payload: RawTxReq):
+    try:
+        tx = Transaction.from_dict(payload.tx)
+        txid = get_chain_service().submit(tx)
+        return {"txid": txid, "status": "submitted"}
+    except (ChainError, KeyError, ValueError) as e:
+        raise HTTPException(400, str(e))
+
+
+@router.post("/mine")
+async def mine(user: CurrentUser):
+    import asyncio
+    from chain.p2p import manager
+    try:
+        block = get_chain_service().mine()
+    except ChainError as e:
+        raise HTTPException(400, str(e))
+    asyncio.create_task(manager.broadcast_block(block))
+    return block
+
+
+@router.post("/block")
+async def add_block(payload: RawTxReq):
+    """Принять внешний блок (P2P-совместимость)."""
+    try:
+        block = Block.from_dict(payload.tx)
+        ok = get_chain_service().add_external_block(block)
+        return {"accepted": ok, "hash": block.hash(), "height": block.header.height}
+    except (ChainError, KeyError, ValueError) as e:
+        raise HTTPException(400, str(e))

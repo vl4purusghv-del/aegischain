@@ -1,0 +1,129 @@
+"""
+AI Crypto Shield — FastAPI application factory.
+"""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
+from slowapi.middleware import SlowAPIMiddleware
+from slowapi.util import get_remote_address
+
+from app.config import BASE_DIR, settings
+from app.database import close_db, init_db
+from app.api.v1 import accounts, agents_api, auth, checks, chain_api, network_api, privacy_api, risk, shield, system, wallets, ws
+
+limiter = Limiter(key_func=get_remote_address, default_limits=[f"{settings.RATE_LIMIT_PER_MINUTE}/minute"])
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await init_db()
+    # Предобучение классификатора (для холодного старта)
+    try:
+        from ml.tx_classifier import TransactionClassifier
+        from pathlib import Path
+        model_path = Path(settings.MODELS_DIR) / "tx_classifier.json"
+        clf = TransactionClassifier()
+        if not clf.load(model_path):
+            clf.train_on_synthetic_data(2000)
+            clf.save(model_path)
+    except Exception:
+        pass
+    yield
+    await close_db()
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(
+        title=settings.APP_NAME,
+        version=settings.VERSION,
+        description=(
+            "AI-Powered Cryptocurrency Security Shield — защита крипто-активов "
+            "от ИИ-угроз: оценка риска транзакций, детекция фишинга, аудит "
+            "контрактов, поведенческая аутентификация, мониторинг аномалий."
+        ),
+        lifespan=lifespan,
+        docs_url="/docs",
+        redoc_url="/redoc",
+        openapi_url="/openapi.json",
+    )
+
+    # Rate limiting
+    app.state.limiter = limiter
+    app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+    app.add_middleware(SlowAPIMiddleware)
+
+    # CORS
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins_list,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next):
+        cl = request.headers.get("content-length")
+        if cl and cl.isdigit() and int(cl) > 2_000_000:
+            return JSONResponse(status_code=413, content={"detail": "payload too large (max 2MB)"})
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["Permissions-Policy"] = "geolocation=(), microphone=()"
+        if settings.is_production:
+            response.headers["Strict-Transport-Security"] = "max-age=63072000; includeSubDomains"
+        return response
+
+    # Роутеры
+    prefix = settings.API_PREFIX
+    app.include_router(system.router, prefix=prefix)
+    app.include_router(auth.router, prefix=prefix)
+    app.include_router(risk.router, prefix=prefix)
+    app.include_router(checks.phishing_router, prefix=prefix)
+    app.include_router(checks.audit_router, prefix=prefix)
+    app.include_router(checks.anomaly_router, prefix=prefix)
+    app.include_router(checks.behavioral_router, prefix=prefix)
+    app.include_router(shield.router, prefix=prefix)
+    app.include_router(wallets.router, prefix=prefix)
+    app.include_router(accounts.alerts_router, prefix=prefix)
+    app.include_router(accounts.keys_router, prefix=prefix)
+    app.include_router(ws.router, prefix=prefix)
+    app.include_router(chain_api.router, prefix=prefix)
+    app.include_router(privacy_api.router, prefix=prefix)
+    app.include_router(agents_api.router, prefix=prefix)
+    app.include_router(network_api.router, prefix=prefix)
+
+    # Дашборд
+    dash_dir = BASE_DIR / "dashboard"
+    if dash_dir.exists():
+        app.mount("/static", StaticFiles(directory=str(dash_dir)), name="static")
+
+        @app.get("/", include_in_schema=False)
+        async def dashboard():
+            return FileResponse(str(dash_dir / "index.html"))
+
+        @app.get("/about", include_in_schema=False)
+        async def landing():
+            return FileResponse(str(dash_dir / "landing.html"))
+
+    # Обработчик ошибок
+    @app.exception_handler(Exception)
+    async def unhandled(request: Request, exc: Exception):
+        return JSONResponse(
+            status_code=500,
+            content={"detail": "Internal server error" if settings.is_production else str(exc)},
+        )
+
+    return app
+
+
+app = create_app()
