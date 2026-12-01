@@ -73,3 +73,29 @@ async def test_chain_info_has_finality(auth_client):
     r = await auth_client.get("/api/v1/chain/info")
     assert r.status_code == 200
     assert "finalized_height" in r.json()
+
+
+@pytest.mark.asyncio
+async def test_tx_status_lifecycle(auth_client):
+    a = (await auth_client.post("/api/v1/chain/wallet")).json()["address"]
+    b = (await auth_client.post("/api/v1/chain/wallet")).json()["address"]
+    await auth_client.post("/api/v1/chain/faucet", json={"address": a})
+    await auth_client.post("/api/v1/chain/mine")
+
+    r = await auth_client.post("/api/v1/chain/tx/sign", json={"wallet": a, "recipient": b, "amount": 5, "fee": 0.0001})
+    txid = r.json()["txid"]
+
+    st = await auth_client.get(f"/api/v1/chain/tx/{txid}/status")
+    assert st.json()["status"] == "submitted"
+    assert st.json()["finalized"] is False
+
+    await auth_client.post("/api/v1/chain/mine")
+    st = await auth_client.get(f"/api/v1/chain/tx/{txid}/receipt")
+    assert st.json()["status"] == "mined"
+    assert st.json()["confirmations"] >= 1
+    assert st.json()["finalized"] is False
+
+    for _ in range(7):
+        await auth_client.post("/api/v1/chain/mine")
+    st = await auth_client.get(f"/api/v1/chain/tx/{txid}/status")
+    assert st.json()["finalized"] is True

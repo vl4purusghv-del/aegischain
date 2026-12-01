@@ -67,6 +67,18 @@ async def supply_audit():
     return get_chain_service().chain.audit_supply()
 
 
+@router.get("/tx/{txid}/status")
+async def tx_status(txid: str):
+    return get_chain_service().tx_status(txid)
+
+
+@router.get("/tx/{txid}/receipt")
+async def tx_receipt(txid: str):
+    st = get_chain_service().tx_status(txid)
+    st["disclaimer"] = "RPC-ответ не является доказательством финализации; ориентируйтесь на finalized."
+    return st
+
+
 @router.post("/wallet", status_code=status.HTTP_201_CREATED)
 async def create_wallet(user: CurrentUser):
     svc = get_chain_service()

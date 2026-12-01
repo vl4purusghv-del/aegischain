@@ -138,6 +138,28 @@ class ChainService:
             self._save()
             return block.to_dict()
 
+    def tx_status(self, txid: str) -> dict:
+        with self._lock:
+            if any(t.txid() == txid for t in self.mempool.all()):
+                return {"txid": txid, "status": "submitted", "confirmations": 0,
+                        "finalized": False, "block_hash": None, "height": None}
+            for b in self.chain.blocks.values():
+                for tx in b.transactions:
+                    if tx.txid() == txid:
+                        tip_h = self.chain.best_block().header.height
+                        conf = tip_h - b.header.height + 1
+                        final = b.header.height <= self.chain.finalized_height() and (
+                            not self.chain.finalized_hash
+                            or self.chain._has_ancestor(self.chain.blocks[self.chain.finalized_hash], b.hash())
+                        )
+                        return {
+                            "txid": txid, "status": "finalized" if final else "mined",
+                            "confirmations": conf, "finalized": final,
+                            "block_hash": b.hash(), "height": b.header.height,
+                        }
+        return {"txid": txid, "status": "unknown", "confirmations": 0,
+                "finalized": False, "block_hash": None, "height": None}
+
     def chain_dump(self, limit: int = 50) -> list[dict]:
         with self._lock:
             tip = self.chain.best_block()
