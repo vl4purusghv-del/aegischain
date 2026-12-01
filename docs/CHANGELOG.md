@@ -12,6 +12,7 @@
 - `chain/store.py`: атомарный снапшот/восстановление цепочки и ключей.
 - Сетевой агент-наблюдатель без ИИ (правила, обратимое троттлинг-право, 429).
 - Зашифрованный backup ключей (PBKDF2-SHA256 200k + Fernet) и CLI backup/restore.
+- `chain/validator.py`: SignerGuard (анти-эквивокация, персистентно), VoteTally (2/3 кворум).
 - Персистентность сервиса; тест рестарта; observer-тесты; wallet-backup-тесты.
 - Границы MAX±1, premine-cap, capacity, state-root, snapshot-тесты.
 - AGENT_STATE / BACKLOG / THREAT_MODEL / RUNBOOK / TEST_REPORT.

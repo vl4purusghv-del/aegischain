@@ -9,7 +9,7 @@
 
 | Команда | Результат |
 |---------|-----------|
-| `pytest` (весь набор, `--timeout=120`) | PASS — 154 теста |
+| `pytest` (весь набор, `--timeout=120`) | PASS — 173 теста |
 | `python main.py attack` | 16/16 DEFENDED |
 | Живой рестарт: mine → стоп → старт → баланс | `balance=10000000000`, `height=1`, `supply_ok=True` |
 
