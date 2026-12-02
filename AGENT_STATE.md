@@ -28,9 +28,19 @@
   THREAT_MODEL).
 - Полный прогон долгий на чистом Python; в работе — оптимизация/тайминги.
 
+## Добавлено (эта сессия)
+
+- **PQ-KEM:** stealth переведён на гибрид X25519 + ML-KEM-768 (FIPS 203, kyber-py
+  1.2.0), ML-KEM-компонент обязателен (анти-downgrade), тесты.
+- **Статусы tx:** submitted/mined/finalized + квитанция; `finalized` строго по
+  финальности, не по ответу RPC.
+- **BFT-симуляция:** 4 валидатора, quorum/офлайн/2+2 halt/recover/double-sign
+  (`python main.py bft`), SignerGuard + VoteTally.
+
 ## Точное следующее действие
 
-1. Проверить diff и закоммитить (готово на момент отчёта).
-2. Реальный 4-процессный devnet: поднять 4 узла, прогнать отказ/2+2/восстановление,
-   включить SignerGuard в путь подписи валидатора.
-3. Затем PQ-KEM (ML-KEM) для stealth и light client/checkpoint-ы.
+1. Реальный 4-процессный devnet (разные порты/данные), прогон отказа/2+2/связи.
+2. Light client + доверенные checkpoints.
+3. Bulletproofs для компактных range proofs.
+
+Все проверки: `pytest` (188, зелёные), `main.py attack` 16/16, `main.py bft` OK.
