@@ -57,11 +57,13 @@ async def lifespan(app: FastAPI):
                 tip = svc.chain.best_block()
                 if not cons.should_view_change(tip.height):
                     continue
-                r = cons.advance_round(tip.height)
-                if cons.is_proposer(tip.height, r):
-                    from chain.p2p import manager
-                    await manager.broadcast_block(tip.to_dict(), k=16)
-                vote = cons.own_vote(tip.height, tip.hash(), r)
+                nxt = cons.current_round(tip.height) + 1
+                if not cons.is_proposer(tip.height, nxt):
+                    continue
+                cons.advance_round(tip.height)
+                from chain.p2p import manager
+                await manager.broadcast_block(tip.to_dict(), k=16)
+                vote = cons.own_vote(tip.height, tip.hash(), nxt, "prevote")
                 if vote:
                     await cons.broadcast(vote, svc.peer_urls())
             except Exception:

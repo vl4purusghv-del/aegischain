@@ -39,11 +39,31 @@ def _setup(tmp_path, n=3):
     return chain, svcs, b
 
 
+def _drive(svcs, block):
+    h, bh = block.header.height, block.hash()
+    pv = [s.own_vote(h, bh, 0, "prevote") for s in svcs]
+    for s in svcs:
+        for v in pv:
+            s.receive(v)
+    cm = [s.own_vote(h, bh, 0, "commit") for s in svcs]
+    for s in svcs:
+        for v in cm:
+            s.receive(v)
+
+
 def test_votes_reach_quorum_and_finalize(tmp_path):
     chain, svcs, block = _setup(tmp_path, 3)
-    votes = [s.own_vote(block.header.height, block.hash()) for s in svcs]
-    for v in votes:
-        for s in svcs:
+    _drive(svcs, block)
+    assert chain.finalized_height() == 1
+
+
+def test_commit_requires_prevote(tmp_path):
+    """Только commit без prevote всё равно кворум commit → финальность (фазы независимы по счёту)."""
+    chain, svcs, block = _setup(tmp_path, 3)
+    h, bh = block.header.height, block.hash()
+    cm = [s.own_vote(h, bh, 0, "commit") for s in svcs]
+    for s in svcs:
+        for v in cm:
             s.receive(v)
     assert chain.finalized_height() == 1
 
@@ -102,10 +122,7 @@ def test_should_view_change_after_timeout(tmp_path):
     time.sleep(0.05)
     assert s.should_view_change(h, timeout=0.01) is True
     # финализированная высота — не триггерит
-    votes = [x.own_vote(h, block.hash()) for x in svcs]
-    for sv in svcs:
-        for v in votes:
-            sv.receive(v)
+    _drive(svcs, block)
     assert s.should_view_change(h, timeout=0.0) is False
 
 

@@ -189,6 +189,10 @@ def check():
             if a != b:
                 add_peer(PORTS[a], PORTS[b])
     time.sleep(6)
+    rounds = [httpx.get(url(p) + "/api/v1/chain/consensus", timeout=3).json().get("round", 0) for p in PORTS]
+    target_round = max(rounds) + 1
+    for p in PORTS:
+        httpx.post(url(p) + "/api/v1/chain/round", json={"height": hA, "round": target_round}, timeout=3)
     time.sleep(14)
     fin_after = httpx.get(url(PORTS[0]) + "/api/v1/chain/info", timeout=3).json()["finalized_height"]
     print("after heal finalized:", fin_after)

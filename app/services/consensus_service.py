@@ -70,8 +70,19 @@ class ConsensusService:
         self.rounds[height] = self.current_round(height) + 1
         return self.rounds[height]
 
-    def payload(self, height: int, block_hash: str, round_: int) -> bytes:
-        return f"AEGIS-VOTE-v1|{self.chain.chain_id}|{height}|{round_}|{block_hash}".encode()
+    def set_round(self, height: int, round_: int) -> int:
+        self.rounds[height] = max(self.current_round(height), round_)
+        return self.rounds[height]
+
+    def payload(self, height: int, block_hash: str, round_: int, phase: str = "prevote") -> bytes:
+        return f"AEGIS-VOTE-v1|{self.chain.chain_id}|{height}|{round_}|{phase}|{block_hash}".encode()
+
+    @staticmethod
+    def _rkey(round_: int, phase: str) -> int:
+        return round_ * 2 + (1 if phase == "commit" else 0)
+
+    def has_quorum(self, height: int, round_: int, block_hash: str, phase: str) -> bool:
+        return self.tally.has_quorum(height, self._rkey(round_, phase), block_hash)
 
     # ---------------- proposer / view-change ----------------
 
@@ -98,24 +109,27 @@ class ConsensusService:
 
     # ---------------- голосование ----------------
 
-    def own_vote(self, height: int, block_hash: str, round_: int | None = None) -> dict | None:
+    def own_vote(self, height: int, block_hash: str, round_: int | None = None,
+                 phase: str = "prevote") -> dict | None:
         if not self.enabled:
             return None
         r = self.current_round(height) if round_ is None else round_
         self._touch(height)
-        payload = self.payload(height, block_hash, r)
+        eff = self._rkey(r, phase)
+        payload = self.payload(height, block_hash, r, phase)
         digest = sha3(payload)
         try:
-            if not self.guard.check(height, r, block_hash):
+            if not self.guard.check(height, eff, block_hash):
                 return None
         except Exception:
             return None
         sig = self.key.sign(payload)
-        self.guard.record(height, r, block_hash)
-        vote = {"height": height, "hash": block_hash, "round": r,
+        self.guard.record(height, eff, block_hash)
+        vote = {"height": height, "hash": block_hash, "round": r, "phase": phase,
                 "validator": self.key.address, "digest": digest.hex(), "signature": sig}
-        self.tally.vote(self.key.address, height, r, block_hash)
-        self._maybe_finalize(height, block_hash, r)
+        self.tally.vote(self.key.address, height, eff, block_hash)
+        if phase == "commit":
+            self._maybe_finalize(height, block_hash, r)
         return vote
 
     def receive(self, vote: dict) -> dict:
@@ -124,28 +138,44 @@ class ConsensusService:
             return {"ok": False, "error": "unknown validator"}
         h, bh = int(vote["height"]), vote["hash"]
         r = int(vote.get("round", 0))
+        phase = vote.get("phase", "prevote")
+        eff = self._rkey(r, phase)
         self._touch(h)
-        if not self.registry[v].verify(self.payload(h, bh, r), vote["signature"]):
+        if not self.registry[v].verify(self.payload(h, bh, r, phase), vote["signature"]):
             return {"ok": False, "error": "bad signature"}
         if r > self.current_round(h):
             self.rounds[h] = r
-        self.tally.vote(v, h, r, bh)
-        finalized = self._maybe_finalize(h, bh, r)
-        return {"ok": True, "round": r, "weight": self.tally.weight_for(h, r, bh),
-                "quorum": self.tally.has_quorum(h, r, bh), "finalized": finalized}
+        self.tally.vote(v, h, eff, bh)
+        if phase == "commit":
+            finalized = self._maybe_finalize(h, bh, r)
+        else:
+            finalized = False
+        return {
+            "ok": True, "round": r, "phase": phase,
+            "weight": self.tally.weight_for(h, eff, bh),
+            "quorum": self.tally.has_quorum(h, eff, bh),
+            "prevote_quorum": phase == "prevote" and self.tally.has_quorum(h, eff, bh),
+            "finalized": finalized,
+        }
 
     def _maybe_finalize(self, height: int, block_hash: str, round_: int) -> bool:
-        if not self.tally.has_quorum(height, round_, block_hash):
+        if not self.tally.has_quorum(height, self._rkey(round_, "commit"), block_hash):
             return False
         return self.chain.force_finalize(block_hash)
 
     def status(self) -> dict:
+        tip = self.chain.best_block()
+        r = self.current_round(tip.header.height)
         return {
             "enabled": self.enabled,
             "validators": len(self.registry),
             "total_weight": self.tally.total_weight() if self.registry else 0,
             "quorum": self.tally.quorum() if self.registry else 0,
             "finalized_height": self.chain.finalized_height(),
+            "tip_height": tip.header.height,
+            "round": r,
+            "prevote_weight": self.tally.weight_for(tip.header.height, self._rkey(r, "prevote"), tip.hash()),
+            "commit_weight": self.tally.weight_for(tip.header.height, self._rkey(r, "commit"), tip.hash()),
         }
 
     async def broadcast(self, vote: dict, peers: list[str]) -> None:

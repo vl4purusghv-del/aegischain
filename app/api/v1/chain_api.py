@@ -198,12 +198,27 @@ class VoteReq(BaseModel):
     hash: str
     validator: str
     digest: str = ""
+    phase: str = "prevote"
+    round: int = 0
     signature: dict
 
 
 @router.post("/vote")
 async def receive_vote(payload: VoteReq):
-    return get_chain_service().consensus().receive(payload.model_dump())
+    import asyncio
+    svc = get_chain_service()
+    cons = svc.consensus()
+    r_before = cons.current_round(payload.height)
+    res = cons.receive(payload.model_dump())
+    if res.get("ok") and res.get("round", 0) > r_before:
+        pv = cons.own_vote(payload.height, payload.hash, res["round"], "prevote")
+        if pv:
+            asyncio.create_task(cons.broadcast(pv, svc.peer_urls()))
+    if res.get("prevote_quorum") and res.get("ok"):
+        cv = cons.own_vote(payload.height, payload.hash, res["round"], "commit")
+        if cv:
+            asyncio.create_task(cons.broadcast(cv, svc.peer_urls()))
+    return res
 
 
 @router.get("/consensus")
@@ -213,6 +228,7 @@ async def consensus_status():
 
 class RoundReq(BaseModel):
     height: int
+    round: int | None = None
 
 
 @router.post("/round")
@@ -220,9 +236,9 @@ async def advance_round(payload: RoundReq):
     import asyncio
     svc = get_chain_service()
     cons = svc.consensus()
-    r = cons.advance_round(payload.height)
+    r = cons.set_round(payload.height, payload.round) if payload.round is not None else cons.advance_round(payload.height)
     tip = svc.chain.best_block()
-    vote = cons.own_vote(tip.header.height, tip.hash(), r)
+    vote = cons.own_vote(tip.header.height, tip.hash(), r, "prevote")
     if vote:
         asyncio.create_task(cons.broadcast(vote, svc.peer_urls()))
     return {"round": r, "height": tip.header.height}

@@ -1,0 +1,62 @@
+# 4-узловой devnet в Docker-сети (межконтейнерно).
+# Требует запущенного Docker-демона. Подготовьте общий genesis и реестр:
+#   python scripts/devnet.py up && python scripts/devnet.py down
+#   (создаёт data/devnet/shared/{chain_state.json,node_keys.json,validators.json})
+# Затем: docker compose -f docker-compose.devnet.yml up --build
+# Хостовые порты: 8601..8604 (в контейнере 8443).
+x-node: &node
+  build: .
+  command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8443"]
+  restart: unless-stopped
+  environment: &env
+    APP_ENV: development
+    SHIELD_DATA_DIR: /data
+    DATABASE_URL: sqlite+aiosqlite:////data/shield.db
+    VALIDATORS_FILE: /shared/validators.json
+    SECRET_KEY: devnet-docker-secret-xxxxxxxxxxxxxxxxxxxxxxxx
+  networks: [aegis]
+
+services:
+  n0:
+    <<: *node
+    environment:
+      <<: *env
+      SEED_PEERS: http://n1:8443,http://n2:8443,http://n3:8443
+    volumes:
+      - ./data/devnet/shared:/shared:ro
+      - ./data/devnet/n0:/data
+    ports: ["8601:8443"]
+
+  n1:
+    <<: *node
+    environment:
+      <<: *env
+      SEED_PEERS: http://n0:8443,http://n2:8443,http://n3:8443
+    volumes:
+      - ./data/devnet/shared:/shared:ro
+      - ./data/devnet/n1:/data
+    ports: ["8602:8443"]
+
+  n2:
+    <<: *node
+    environment:
+      <<: *env
+      SEED_PEERS: http://n0:8443,http://n1:8443,http://n3:8443
+    volumes:
+      - ./data/devnet/shared:/shared:ro
+      - ./data/devnet/n2:/data
+    ports: ["8603:8443"]
+
+  n3:
+    <<: *node
+    environment:
+      <<: *env
+      SEED_PEERS: http://n0:8443,http://n1:8443,http://n2:8443
+    volumes:
+      - ./data/devnet/shared:/shared:ro
+      - ./data/devnet/n3:/data
+    ports: ["8604:8443"]
+
+networks:
+  aegis:
+    driver: bridge
