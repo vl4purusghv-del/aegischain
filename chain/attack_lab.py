@@ -185,12 +185,13 @@ def attack_deep_reorg_finality() -> tuple[bool, str]:
     original = chain.best_block().hash()
     if chain.finalized_height() < 1:
         return False, "финальность не продвинулась"
+    fork_miner = HybridKeypair.generate()
     cur = chain.genesis_hash()
     rejected = False
     for h in range(1, 14):
         parent = chain.blocks[cur]
-        b = Block(BlockHeader(1, h, cur, "", next_timestamp(parent.header.timestamp),
-                              chain.expected_difficulty(parent), 0, miner.address), [])
+        b = Block(BlockHeader(1, h, cur, "", next_timestamp(parent.header.timestamp) + h,
+                              chain.expected_difficulty(parent), 0, fork_miner.address), [])
         b.header.merkle_root = b.merkle_root(); b.mine()
         if not chain.add_block(b):
             rejected = True

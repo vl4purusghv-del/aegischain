@@ -310,6 +310,16 @@ class Chain:
                 return False
             cur = self.blocks[cur.header.prev_hash]
 
+    def force_finalize(self, block_hash: str) -> bool:
+        """Финализировать блок по внешнему кворуму BFT (только если он в лучшей ветке)."""
+        b = self.blocks.get(block_hash)
+        if b is None or b.header.height <= self.finalized_height():
+            return False
+        if not self._has_ancestor(self.best_block(), block_hash):
+            return False
+        self.finalized_hash = block_hash
+        return True
+
     def _advance_finality(self) -> None:
         cur = self.best_block()
         for _ in range(self.finality_depth):

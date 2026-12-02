@@ -39,6 +39,8 @@ async def _fresh_db():
     try:
         import app.services.chain_service as cs
         cs._service = None
+        import app.services.consensus_service as cons
+        cons._service = None
     except Exception:
         pass
     async with engine.begin() as conn:

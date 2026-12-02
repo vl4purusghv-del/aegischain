@@ -30,10 +30,11 @@ def _env(i: int) -> dict:
     d.mkdir(parents=True, exist_ok=True)
     peers = ",".join(f"http://127.0.0.1:{p}" for p in PORTS if p != PORTS[i])
     e = os.environ.copy()
+    e["SHIELD_DATA_DIR"] = str(d)
     e.update({
-        "SHIELD_DATA_DIR": str(d),
         "DATABASE_URL": f"sqlite+aiosqlite:///{d / 'shield.db'}",
         "SEED_PEERS": peers,
+        "VALIDATORS_FILE": str(BASE / "shared" / "validators.json"),
         "APP_ENV": "development",
         "SECRET_KEY": f"devnet-secret-{i}-" + "x" * 32,
     })
@@ -50,6 +51,17 @@ def _prepare_genesis():
             [sys.executable, "-c", "from app.services.chain_service import ChainService; ChainService()"],
             cwd=ROOT, env=env, check=True, capture_output=True,
         )
+    reg_file = shared / "validators.json"
+    if not reg_file.exists():
+        sys.path.insert(0, str(ROOT))
+        from chain.keys import HybridKeypair
+        reg = []
+        for i in range(len(PORTS)):
+            kp = HybridKeypair.generate(height=6)
+            (BASE / f"n{i}").mkdir(parents=True, exist_ok=True)
+            (BASE / f"n{i}" / "validator_key.json").write_text(json.dumps(kp.export()))
+            reg.append({"address": kp.address, "ed_pub": kp.ed_pub.hex(), "mss_root": kp.mss_root.hex()})
+        reg_file.write_text(json.dumps(reg))
     for i in range(len(PORTS)):
         d = BASE / f"n{i}"
         d.mkdir(parents=True, exist_ok=True)
@@ -119,8 +131,10 @@ def check():
         httpx.post(base + "/api/v1/chain/mine", headers=h)
     time.sleep(12)
     heights = [_height(p) for p in PORTS]
-    print("after mine:", heights)
+    fin = [httpx.get(f"http://127.0.0.1:{p}/api/v1/chain/info", timeout=3).json()["finalized_height"] for p in PORTS]
+    print("after mine:", heights, "finalized:", fin)
     ok1 = heights[0] >= 3 and all(x == heights[0] for x in heights)
+    ok1f = any(f >= 1 for f in fin)
 
     # отказ узла 3
     subprocess.run(["taskkill", "/F", "/PID", str(_pid(3))], capture_output=True)
@@ -143,8 +157,8 @@ def check():
     print("node3 caught up to:", caught, "target", live[0])
     ok3 = caught >= live[0]
 
-    print("RESULT", "OK" if (ok1 and ok2 and ok3) else "FAIL")
-    return 0 if (ok1 and ok2 and ok3) else 1
+    print("RESULT", "OK" if (ok1 and ok2 and ok3 and ok1f) else "FAIL", "| finality:", ok1f)
+    return 0 if (ok1 and ok2 and ok3 and ok1f) else 1
 
 
 if __name__ == "__main__":

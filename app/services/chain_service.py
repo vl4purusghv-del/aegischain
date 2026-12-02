@@ -93,6 +93,14 @@ class ChainService:
                     return True
             return False
 
+    def consensus(self):
+        from app.services.consensus_service import get_consensus
+        return get_consensus(self.chain, self._dir)
+
+    def peer_urls(self) -> list[str]:
+        from chain.p2p import manager
+        return [p.url for p in manager.live() if p.direction == "out"]
+
     def _save(self) -> None:
         import json
         import os
@@ -230,6 +238,10 @@ class ChainService:
                 block = Block.from_dict(bd)
                 if self.add_external_block(block):
                     added += 1
+                    cons = self.consensus()
+                    vote = cons.own_vote(block.header.height, block.hash())
+                    if vote:
+                        await cons.broadcast(vote, self.peer_urls())
             except Exception:
                 continue
         return {"peer": peer_url, "added": added}

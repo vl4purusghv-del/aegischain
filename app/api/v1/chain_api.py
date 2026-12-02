@@ -182,15 +182,45 @@ async def mine(user: CurrentUser):
     asyncio.create_task(manager.broadcast_block(block))
     for a in observer.on_block(len(block["transactions"])):
         asyncio.create_task(notify(user.id, a["level"], a["title"], a["body"]))
+    asyncio.create_task(_cast_and_broadcast(get_chain_service(), block["header"]["height"], block["hash"]))
     return block
+
+
+async def _cast_and_broadcast(svc, height: int, block_hash: str) -> None:
+    cons = svc.consensus()
+    vote = cons.own_vote(height, block_hash)
+    if vote:
+        await cons.broadcast(vote, svc.peer_urls())
+
+
+class VoteReq(BaseModel):
+    height: int
+    hash: str
+    validator: str
+    digest: str = ""
+    signature: dict
+
+
+@router.post("/vote")
+async def receive_vote(payload: VoteReq):
+    return get_chain_service().consensus().receive(payload.model_dump())
+
+
+@router.get("/consensus")
+async def consensus_status():
+    return get_chain_service().consensus().status()
 
 
 @router.post("/block")
 async def add_block(payload: RawTxReq):
     """Принять внешний блок (P2P-совместимость)."""
+    import asyncio
     try:
         block = Block.from_dict(payload.tx)
-        ok = get_chain_service().add_external_block(block)
+        svc = get_chain_service()
+        ok = svc.add_external_block(block)
+        if ok:
+            asyncio.create_task(_cast_and_broadcast(svc, block.header.height, block.hash()))
         return {"accepted": ok, "hash": block.hash(), "height": block.header.height}
     except (ChainError, KeyError, ValueError) as e:
         raise HTTPException(400, str(e))

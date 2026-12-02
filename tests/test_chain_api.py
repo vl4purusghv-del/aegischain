@@ -76,6 +76,20 @@ async def test_chain_info_has_finality(auth_client):
 
 
 @pytest.mark.asyncio
+async def test_consensus_status_disabled_without_registry(auth_client):
+    r = await auth_client.get("/api/v1/chain/consensus")
+    assert r.status_code == 200
+    assert r.json()["enabled"] is False
+
+
+@pytest.mark.asyncio
+async def test_vote_unknown_validator(auth_client):
+    r = await auth_client.post("/api/v1/chain/vote", json={
+        "height": 1, "hash": "a" * 64, "validator": "nope", "signature": {}})
+    assert r.json()["ok"] is False
+
+
+@pytest.mark.asyncio
 async def test_checkpoint_flow(auth_client):
     await auth_client.post("/api/v1/chain/mine")
     cp = (await auth_client.post("/api/v1/chain/checkpoint")).json()

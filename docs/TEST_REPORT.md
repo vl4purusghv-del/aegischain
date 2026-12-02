@@ -9,10 +9,10 @@
 
 | Команда | Результат |
 |---------|-----------|
-| `pytest` (весь набор, `--timeout=150`) | PASS — 189 тестов |
+| `pytest` (весь набор, `--timeout=150`) | PASS — 191 тест |
 | `python main.py attack` | 16/16 DEFENDED |
 | `python main.py bft` | OK (4 валидатора: quorum, офлайн, 2+2 halt, recover, double-sign) |
-| `python scripts/devnet.py check` | OK (4 узла: сходимость 3→5, офлайн node3, догон до 5) |
+| `python scripts/devnet.py check` | OK (4 узла: сходимость 3→5, офлайн node3, догон до 5, финальность по кворуму finalized=3) |
 | Живой рестарт: mine → стоп → старт → баланс | `balance=10000000000`, `height=1`, `supply_ok=True` |
 
 ## Свойства
