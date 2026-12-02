@@ -8,6 +8,8 @@ env/
 
 # Env
 .env
+.env.*
+!.env.example
 
 # Data / DB
 data/*.db
