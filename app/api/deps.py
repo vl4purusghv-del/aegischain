@@ -45,6 +45,8 @@ async def _user_from_jwt(token: str, db: AsyncSession) -> User:
 
 
 async def _user_from_api_key(raw_key: str, db: AsyncSession) -> User:
+    from datetime import datetime, timezone
+
     prefix = raw_key[:12]
     result = await db.execute(select(ApiKey).where(ApiKey.prefix == prefix, ApiKey.is_active))
     candidate = result.scalar_one_or_none()
@@ -54,9 +56,19 @@ async def _user_from_api_key(raw_key: str, db: AsyncSession) -> User:
     if not security.safe_compare(candidate.hashed_key, security.hash_api_key(raw_key)):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid API key")
 
+    if candidate.expires_at is not None:
+        exp = candidate.expires_at
+        if exp.tzinfo is None:
+            exp = exp.replace(tzinfo=timezone.utc)
+        if exp <= datetime.now(timezone.utc):
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "API key expired")
+
     user = await db.get(User, candidate.owner_id)
     if user is None or not user.is_active:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "API key owner inactive")
+
+    candidate.scopes = candidate.scopes or ""
+    user._key_scopes = candidate.scopes
     return user
 
 
@@ -72,8 +84,10 @@ async def get_current_user(
     user: User | None = None
     if x_api_key:
         user = await _user_from_api_key(x_api_key, db)
+        request.state.auth_method = "key"
     elif token:
         user = await _user_from_jwt(token, db)
+        request.state.auth_method = "jwt"
 
     if user is None:
         raise HTTPException(
@@ -81,6 +95,12 @@ async def get_current_user(
             "Authentication required",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+    # scopes API-ключа: мутации требуют write (JWT — полный доступ)
+    if request.state.auth_method == "key":
+        scopes = {s.strip() for s in (getattr(user, "_key_scopes", "") or "").split(",") if s.strip()}
+        if request.method not in ("GET", "HEAD", "OPTIONS") and not scopes & {"write", "admin"}:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "API key lacks 'write' scope")
 
     # Сброс суточной квоты при наступлении нового дня (UTC)
     from datetime import datetime, timedelta, timezone
@@ -97,6 +117,7 @@ async def get_current_user(
     if user.api_calls_today >= user.api_quota_per_day:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Daily API quota exceeded")
     user.api_calls_today += 1
+    await db.commit()
 
     request.state.user_id = user.id
     return user
@@ -116,3 +137,15 @@ def require_role(*roles: UserRole):
 
 RequireAnalyst = Annotated[User, Depends(require_role(UserRole.ANALYST))]
 RequireAdmin = Annotated[User, Depends(require_role(UserRole.ADMIN))]
+
+
+async def require_node_token(
+    x_node_token: Annotated[str | None, Header(alias="X-Node-Token")] = None,
+) -> None:
+    """Опциональная защита P2P-ручек общим токеном узла (если NODE_TOKEN задан)."""
+    expected = settings.NODE_TOKEN
+    if expected and x_node_token != expected:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Invalid node token")
+
+
+NodeToken = Annotated[None, Depends(require_node_token)]

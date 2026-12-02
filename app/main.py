@@ -110,10 +110,11 @@ def create_app() -> FastAPI:
     app.add_middleware(SlowAPIMiddleware)
 
     # CORS
+    _origins = settings.cors_origins_list
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=settings.cors_origins_list,
-        allow_credentials=True,
+        allow_origins=_origins,
+        allow_credentials=("*" not in _origins),
         allow_methods=["*"],
         allow_headers=["*"],
     )

@@ -82,6 +82,7 @@ class Settings(BaseSettings):
     TELEGRAM_BOT_TOKEN: str = ""
     TELEGRAM_ALERT_CHAT_ID: str = ""
     SEED_PEERS: str = ""  # список URL через запятую для devnet-синхронизации
+    NODE_TOKEN: str = ""  # если задан — P2P-ручки требуют X-Node-Token
 
     # RPC endpoints (пусто = публичные по умолчанию)
     ETH_RPC_URL: str = "https://eth.llamarpc.com"
@@ -95,6 +96,9 @@ class Settings(BaseSettings):
     @field_validator("SECRET_KEY")
     @classmethod
     def _validate_secret(cls, v: str) -> str:
+        env = os.getenv("APP_ENV", "development")
+        if env in ("staging", "production") and "SECRET_KEY" not in os.environ:
+            raise ValueError("SECRET_KEY must be set explicitly outside dev/test")
         if v and len(v) < 32:
             raise ValueError("SECRET_KEY must be at least 32 characters")
         return v

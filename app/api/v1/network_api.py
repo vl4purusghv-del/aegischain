@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter
-from pydantic import BaseModel, Field
+from urllib.parse import urlparse
 
-from app.api.deps import CurrentUser
+from fastapi import APIRouter
+from pydantic import BaseModel, Field, field_validator
+
+from app.api.deps import NodeToken
 from chain.p2p import manager
 
 router = APIRouter(prefix="/network", tags=["Network"])
@@ -14,6 +16,22 @@ router = APIRouter(prefix="/network", tags=["Network"])
 class PeerReq(BaseModel):
     url: str = Field(min_length=8)
     direction: str = "out"
+
+    @field_validator("url")
+    @classmethod
+    def _url(cls, v: str) -> str:
+        p = urlparse(v.strip())
+        if p.scheme not in ("http", "https") or not p.hostname:
+            raise ValueError("peer url must be http(s)://host[:port]")
+        port = f":{p.port}" if p.port else ""
+        return f"{p.scheme}://{p.hostname}{port}"
+
+    @field_validator("direction")
+    @classmethod
+    def _dir(cls, v: str) -> str:
+        if v not in ("in", "out"):
+            raise ValueError("direction must be 'in' or 'out'")
+        return v
 
 
 @router.get("/peers")
@@ -45,12 +63,12 @@ async def observer_status():
 
 
 @router.post("/peers")
-async def add_peer(payload: PeerReq):
+async def add_peer(payload: PeerReq, _nt: NodeToken):
     ok, detail = manager.add(payload.url, payload.direction)
     return {"ok": ok, "detail": detail}
 
 
 @router.delete("/peers")
-async def remove_peer(url: str):
+async def remove_peer(url: str, _nt: NodeToken):
     manager.remove(url)
     return {"ok": True}

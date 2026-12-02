@@ -15,20 +15,28 @@ class PrivacyService:
         self.pool = ShieldedPool.create()
         self.stealth: dict[str, StealthKeypair] = {}
         self.notes: dict[str, list[dict]] = {}   # sid -> [{index, note}]
+        self.owner: dict[str, int] = {}
 
-    def new_stealth(self) -> dict:
+    def new_stealth(self, owner_id: int) -> dict:
         with self._lock:
             kp = StealthKeypair.generate()
             sid = kp.scan_public()[:24]
             self.stealth[sid] = kp
+            self.owner[sid] = owner_id
             self.notes.setdefault(sid, [])
             return {"stealth_id": sid, "scan_pub": kp.scan_public()}
 
-    def deposit(self, stealth_id: str, amount: int) -> dict:
+    def _check_owner(self, stealth_id: str, owner_id: int):
+        kp = self.stealth.get(stealth_id)
+        if kp is None:
+            raise ValueError("unknown stealth_id")
+        if self.owner.get(stealth_id) != owner_id:
+            raise PermissionError("stealth_id belongs to another user")
+        return kp
+
+    def deposit(self, stealth_id: str, amount: int, owner_id: int) -> dict:
         with self._lock:
-            kp = self.stealth.get(stealth_id)
-            if kp is None:
-                raise ValueError("unknown stealth_id")
+            kp = self._check_owner(stealth_id, owner_id)
             eph_pub, tag = make_stealth_output(kp.pub)
             note = Note(amount=amount, tag=tag, salt=os.urandom(16),
                         owner_secret=kp.secret())
@@ -40,7 +48,8 @@ class PrivacyService:
                 "ephemeral_pub": eph_pub.hex(),
             }
 
-    def list_notes(self, stealth_id: str) -> list[dict]:
+    def list_notes(self, stealth_id: str, owner_id: int) -> list[dict]:
+        self._check_owner(stealth_id, owner_id)
         return [
             {"index": r["index"], "amount": r["note"].amount,
              "commitment": r["note"].commitment().hex(),
@@ -48,8 +57,9 @@ class PrivacyService:
             for r in self.notes.get(stealth_id, [])
         ]
 
-    def spend(self, stealth_id: str, index: int) -> dict:
+    def spend(self, stealth_id: str, index: int, owner_id: int) -> dict:
         with self._lock:
+            self._check_owner(stealth_id, owner_id)
             rec = next((n for n in self.notes.get(stealth_id, []) if n["index"] == index), None)
             if rec is None:
                 raise ValueError("note not found")

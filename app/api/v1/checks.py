@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Query
+from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import DB, CurrentUser
 from app.schemas import (
@@ -34,7 +35,7 @@ async def check_phishing(payload: PhishingCheck, db: DB, user: CurrentUser):
 
 @audit_router.post("/contract", response_model=AuditResult)
 async def audit_contract(payload: AuditRequest, user: CurrentUser):
-    return get_audit_service().audit(payload)
+    return await run_in_threadpool(get_audit_service().audit, payload)
 
 
 @anomaly_router.post("/scan", response_model=list[AnomalyOut])

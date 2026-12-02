@@ -5,7 +5,9 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
-from app.api.deps import CurrentUser
+from starlette.concurrency import run_in_threadpool
+
+from app.api.deps import CurrentUser, NodeToken
 from app.agents.observer import observer
 from app.services.chain_service import UNIT, get_chain_service
 from app.services.events import notify
@@ -53,7 +55,7 @@ class SyncReq(BaseModel):
 
 
 @router.post("/sync")
-async def sync(payload: SyncReq):
+async def sync(payload: SyncReq, _nt: NodeToken):
     svc = get_chain_service()
     out = []
     for p in payload.peers[:16]:
@@ -176,7 +178,7 @@ async def mine(user: CurrentUser):
     import asyncio
     from chain.p2p import manager
     try:
-        block = get_chain_service().mine()
+        block = await run_in_threadpool(get_chain_service().mine)
     except ChainError as e:
         raise HTTPException(400, str(e))
     asyncio.create_task(manager.broadcast_block(block))
@@ -204,7 +206,7 @@ class VoteReq(BaseModel):
 
 
 @router.post("/vote")
-async def receive_vote(payload: VoteReq):
+async def receive_vote(payload: VoteReq, _nt: NodeToken):
     import asyncio
     svc = get_chain_service()
     cons = svc.consensus()
@@ -232,7 +234,7 @@ class RoundReq(BaseModel):
 
 
 @router.post("/round")
-async def advance_round(payload: RoundReq):
+async def advance_round(payload: RoundReq, _nt: NodeToken):
     import asyncio
     svc = get_chain_service()
     cons = svc.consensus()
@@ -245,15 +247,23 @@ async def advance_round(payload: RoundReq):
 
 
 @router.post("/block")
-async def add_block(payload: RawTxReq):
+async def add_block(payload: RawTxReq, _nt: NodeToken):
     """Принять внешний блок (P2P-совместимость)."""
     import asyncio
+    raw = payload.tx
+    if not isinstance(raw, dict):
+        raise HTTPException(400, "block must be an object")
+    if "header" not in raw or not isinstance(raw["header"], dict):
+        raise HTTPException(400, "missing/invalid header")
+    txs = raw.get("transactions", [])
+    if not isinstance(txs, list) or not all(isinstance(t, dict) for t in txs):
+        raise HTTPException(400, "transactions must be a list of objects")
     try:
-        block = Block.from_dict(payload.tx)
+        block = Block.from_dict(raw)
         svc = get_chain_service()
-        ok = svc.add_external_block(block)
+        ok = await run_in_threadpool(svc.add_external_block, block)
         if ok:
             asyncio.create_task(_cast_and_broadcast(svc, block.header.height, block.hash()))
         return {"accepted": ok, "hash": block.hash(), "height": block.header.height}
-    except (ChainError, KeyError, ValueError) as e:
+    except (ChainError, KeyError, ValueError, TypeError) as e:
         raise HTTPException(400, str(e))

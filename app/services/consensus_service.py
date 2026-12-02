@@ -207,10 +207,12 @@ class ConsensusService:
         }
 
     async def broadcast(self, vote: dict, peers: list[str]) -> None:
+        headers = {"X-Node-Token": os.getenv("NODE_TOKEN", "")}
+
         async def push(p: str):
             try:
                 async with httpx.AsyncClient(timeout=5) as c:
-                    await c.post(p.rstrip("/") + "/api/v1/chain/vote", json=vote)
+                    await c.post(p.rstrip("/") + "/api/v1/chain/vote", json=vote, headers=headers)
             except httpx.HTTPError:
                 pass
         for p in peers:

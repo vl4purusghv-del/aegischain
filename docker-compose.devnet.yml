@@ -13,6 +13,7 @@ x-node: &node
     SHIELD_DATA_DIR: /data
     DATABASE_URL: sqlite+aiosqlite:////data/shield.db
     VALIDATORS_FILE: /shared/validators.json
+    NODE_TOKEN: devnet-node-token
     SECRET_KEY: devnet-docker-secret-xxxxxxxxxxxxxxxxxxxxxxxx
   networks: [aegis]
 

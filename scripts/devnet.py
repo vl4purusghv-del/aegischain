@@ -68,6 +68,7 @@ def _env(i: int) -> dict:
         "DATABASE_URL": f"sqlite+aiosqlite:///{d / 'shield.db'}",
         "SEED_PEERS": peers,
         "VALIDATORS_FILE": str(BASE / "shared" / "validators.json"),
+        "NODE_TOKEN": "devnet-node-token",
         "APP_ENV": "development",
         "SECRET_KEY": f"devnet-secret-{i}-" + "x" * 32,
     })
@@ -195,11 +196,13 @@ def check(start: bool = True):
     def purl(i):
         return f"http://n{i}:8443" if DOCKER else url(PORTS[i])
 
+    H = {"X-Node-Token": os.getenv("NODE_TOKEN", "devnet-node-token")}
+
     def rm_peer(i, j):
-        httpx.delete(url(PORTS[i]) + "/api/v1/network/peers", params={"url": purl(j)}, timeout=3)
+        httpx.delete(url(PORTS[i]) + "/api/v1/network/peers", params={"url": purl(j)}, timeout=3, headers=H)
 
     def add_peer(i, j):
-        httpx.post(url(PORTS[i]) + "/api/v1/network/peers", json={"url": purl(j)}, timeout=3)
+        httpx.post(url(PORTS[i]) + "/api/v1/network/peers", json={"url": purl(j)}, timeout=3, headers=H)
 
     groups = [{0, 1}, {2, 3}]
     for grp in groups:
@@ -226,7 +229,7 @@ def check(start: bool = True):
     rounds = [httpx.get(url(p) + "/api/v1/chain/consensus", timeout=3).json().get("round", 0) for p in PORTS]
     target_round = max(rounds) + 1
     for p in PORTS:
-        httpx.post(url(p) + "/api/v1/chain/round", json={"height": hA, "round": target_round}, timeout=3)
+        httpx.post(url(p) + "/api/v1/chain/round", json={"height": hA, "round": target_round}, timeout=3, headers=H)
     time.sleep(14)
     fin_after = httpx.get(url(PORTS[0]) + "/api/v1/chain/info", timeout=3).json()["finalized_height"]
     print("after heal finalized:", fin_after)

@@ -13,6 +13,7 @@ Eclipse-атака изолирует узел от честной сети. З�
 from __future__ import annotations
 
 import asyncio
+import os
 import random
 import time
 from dataclasses import dataclass, field
@@ -132,12 +133,13 @@ class PeerManager:
     async def _broadcast(self, path: str, payload: dict, k: int) -> dict:
         targets = self.gossip_targets(k)
         sent = failed = 0
+        headers = {"X-Node-Token": os.getenv("NODE_TOKEN", "")}
 
         async def push(p: Peer):
             nonlocal sent, failed
             try:
                 async with httpx.AsyncClient(timeout=6) as client:
-                    r = await client.post(p.url + path, json=payload)
+                    r = await client.post(p.url + path, json=payload, headers=headers)
                 if r.status_code < 400:
                     self.record_success(p.url); sent += 1
                 else:
