@@ -38,3 +38,5 @@ build/
 
 data/chain_state.json
 data/node_keys.json
+
+data/devnet/

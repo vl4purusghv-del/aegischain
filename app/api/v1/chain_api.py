@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
 from app.api.deps import CurrentUser
@@ -41,6 +41,24 @@ async def info():
 @router.get("/blocks")
 async def blocks(limit: int = 20):
     return get_chain_service().chain_dump(min(limit, 100))
+
+
+@router.get("/blocks/range")
+async def blocks_range(from_: int = Query(0, alias="from"), limit: int = 100):
+    return get_chain_service().blocks_range(from_, min(limit, 200))
+
+
+class SyncReq(BaseModel):
+    peers: list[str] = Field(default_factory=list)
+
+
+@router.post("/sync")
+async def sync(payload: SyncReq):
+    svc = get_chain_service()
+    out = []
+    for p in payload.peers[:16]:
+        out.append(await svc.sync_from_peer(p))
+    return {"results": out, "height": svc.height}
 
 
 @router.get("/balance/{address}")

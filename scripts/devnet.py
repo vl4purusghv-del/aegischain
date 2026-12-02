@@ -1,0 +1,152 @@
+"""
+Локальный 4-узловой devnet (разные порты/каталоги/БД, mesh-сиды).
+
+  python scripts/devnet.py up
+  python scripts/devnet.py status
+  python scripts/devnet.py down
+  python scripts/devnet.py check     # e2e: сходимость, отказ узла, догон
+
+Один хост ≠ децентрализация; это проверка сетевой синхронизации.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import httpx
+
+ROOT = Path(__file__).resolve().parent.parent
+BASE = ROOT / "data" / "devnet"
+PORTS = [8501, 8502, 8503, 8504]
+
+
+def _env(i: int) -> dict:
+    d = BASE / f"n{i}"
+    d.mkdir(parents=True, exist_ok=True)
+    peers = ",".join(f"http://127.0.0.1:{p}" for p in PORTS if p != PORTS[i])
+    e = os.environ.copy()
+    e.update({
+        "SHIELD_DATA_DIR": str(d),
+        "DATABASE_URL": f"sqlite+aiosqlite:///{d / 'shield.db'}",
+        "SEED_PEERS": peers,
+        "APP_ENV": "development",
+        "SECRET_KEY": f"devnet-secret-{i}-" + "x" * 32,
+    })
+    return e
+
+
+def _prepare_genesis():
+    shared = BASE / "shared"
+    shared.mkdir(parents=True, exist_ok=True)
+    if not (shared / "chain_state.json").exists():
+        env = os.environ.copy()
+        env["SHIELD_DATA_DIR"] = str(shared)
+        subprocess.run(
+            [sys.executable, "-c", "from app.services.chain_service import ChainService; ChainService()"],
+            cwd=ROOT, env=env, check=True, capture_output=True,
+        )
+    for i in range(len(PORTS)):
+        d = BASE / f"n{i}"
+        d.mkdir(parents=True, exist_ok=True)
+        for name in ("chain_state.json", "node_keys.json"):
+            (d / name).write_bytes((shared / name).read_bytes())
+
+
+def up():
+    _prepare_genesis()
+    for i, port in enumerate(PORTS):
+        log = BASE / f"n{i}.log"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        p = subprocess.Popen(
+            [sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(port)],
+            cwd=ROOT, env=_env(i), stdout=open(log, "w"), stderr=subprocess.STDOUT,
+        )
+        (BASE / f"n{i}.pid").write_text(str(p.pid))
+        print(f"node{i} pid={p.pid} port={port}")
+
+
+def _pid(i: int) -> int | None:
+    f = BASE / f"n{i}.pid"
+    return int(f.read_text()) if f.exists() else None
+
+
+def down():
+    for i in range(len(PORTS)):
+        pid = _pid(i)
+        if pid:
+            subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
+            (BASE / f"n{i}.pid").unlink(missing_ok=True)
+    print("stopped")
+
+
+def status():
+    for i, port in enumerate(PORTS):
+        try:
+            r = httpx.get(f"http://127.0.0.1:{port}/api/v1/chain/info", timeout=2)
+            print(f"node{i} port={port} height={r.json()['height']}")
+        except Exception as e:
+            print(f"node{i} port={port} down ({type(e).__name__})")
+
+
+def _wait(port: int, n: int = 40):
+    for _ in range(n):
+        try:
+            if httpx.get(f"http://127.0.0.1:{port}/api/v1/health", timeout=2).status_code == 200:
+                return
+        except Exception:
+            time.sleep(1)
+
+
+def _height(port: int) -> int:
+    return httpx.get(f"http://127.0.0.1:{port}/api/v1/chain/info", timeout=3).json()["height"]
+
+
+def check():
+    up()
+    base = f"http://127.0.0.1:{PORTS[0]}"
+    for p in PORTS:
+        _wait(p)
+    httpx.post(base + "/api/v1/auth/register", json={"email": "d@x.io", "password": "Str0ngPass1"})
+    tok = httpx.post(base + "/api/v1/auth/login", json={"email": "d@x.io", "password": "Str0ngPass1"}).json()["access_token"]
+    h = {"Authorization": "Bearer " + tok}
+
+    for _ in range(3):
+        httpx.post(base + "/api/v1/chain/mine", headers=h)
+    time.sleep(12)
+    heights = [_height(p) for p in PORTS]
+    print("after mine:", heights)
+    ok1 = heights[0] >= 3 and all(x == heights[0] for x in heights)
+
+    # отказ узла 3
+    subprocess.run(["taskkill", "/F", "/PID", str(_pid(3))], capture_output=True)
+    for _ in range(2):
+        httpx.post(base + "/api/v1/chain/mine", headers=h)
+    time.sleep(12)
+    live = [_height(p) for p in PORTS[:3]]
+    print("node3 offline, live heights:", live)
+    ok2 = all(x == live[0] for x in live) and live[0] >= heights[0] + 1
+
+    # вернуть узел 3 и дождаться догона
+    i = 3
+    log = BASE / f"n{i}.log"
+    p = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(PORTS[i])],
+                         cwd=ROOT, env=_env(i), stdout=open(log, "w"), stderr=subprocess.STDOUT)
+    (BASE / f"n{i}.pid").write_text(str(p.pid))
+    _wait(PORTS[i])
+    time.sleep(12)
+    caught = _height(PORTS[i])
+    print("node3 caught up to:", caught, "target", live[0])
+    ok3 = caught >= live[0]
+
+    print("RESULT", "OK" if (ok1 and ok2 and ok3) else "FAIL")
+    return 0 if (ok1 and ok2 and ok3) else 1
+
+
+if __name__ == "__main__":
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "status"
+    sys.exit({"up": up, "down": down, "status": status, "check": check}[cmd]() or 0)

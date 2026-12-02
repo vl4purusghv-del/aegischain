@@ -4,7 +4,10 @@ AegisChain — сервис узла (синглтон в памяти): цеп�
 
 from __future__ import annotations
 
+import os
 import threading
+
+import httpx
 
 from chain.chain import MAX_SUPPLY, UNIT, Chain, block_subsidy, emitted_before, emission_capacity
 from chain.errors import ChainError
@@ -35,7 +38,7 @@ class ChainService:
         from pathlib import Path
 
         self._lock = threading.RLock()
-        self._dir = Path(data_dir) if data_dir else Path(__file__).resolve().parent.parent.parent / "data"
+        self._dir = Path(data_dir or os.getenv("SHIELD_DATA_DIR") or (Path(__file__).resolve().parent.parent.parent / "data"))
         self._dir.mkdir(parents=True, exist_ok=True)
         self._chain_file = self._dir / "chain_state.json"
         self._keys_file = self._dir / "node_keys.json"
@@ -159,6 +162,43 @@ class ChainService:
                         }
         return {"txid": txid, "status": "unknown", "confirmations": 0,
                 "finalized": False, "block_hash": None, "height": None}
+
+    def blocks_range(self, from_height: int, limit: int = 100) -> list[dict]:
+        """Блоки лучшей ветки с высотой > from_height (для синхронизации)."""
+        with self._lock:
+            out = []
+            for h in range(max(0, from_height + 1), self.chain.max_height() + 1):
+                for bh in self.chain.height_index.get(h, []):
+                    b = self.chain.blocks[bh]
+                    out.append(b.to_dict())
+                    if len(out) >= limit:
+                        return out
+            return out
+
+    async def sync_from_peer(self, peer_url: str, timeout: float = 8.0) -> dict:
+        """Подтянуть блоки с пира и добавить недостающие."""
+        peer_url = peer_url.rstrip("/")
+        start = self.height
+        try:
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                r = await client.get(f"{peer_url}/api/v1/chain/blocks/range",
+                                     params={"from": start, "limit": 100})
+            if r.status_code != 200:
+                return {"peer": peer_url, "added": 0, "error": f"HTTP {r.status_code}"}
+            blocks = r.json()
+        except httpx.HTTPError as e:
+            return {"peer": peer_url, "added": 0, "error": str(e)}
+
+        added = 0
+        for bd in blocks:
+            try:
+                from chain.block import Block
+                block = Block.from_dict(bd)
+                if self.add_external_block(block):
+                    added += 1
+            except Exception:
+                continue
+        return {"peer": peer_url, "added": added}
 
     def chain_dump(self, limit: int = 50) -> list[dict]:
         with self._lock:

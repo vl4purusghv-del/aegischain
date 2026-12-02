@@ -54,6 +54,18 @@ curl localhost:8443/api/v1/network/health
 
 `Ctrl+C`. Файлы уже на диске (атомарная запись).
 
+## 4-узловой devnet (локально)
+
+```powershell
+$env:PYTHONPATH="$PWD"
+python scripts/devnet.py up
+python scripts/devnet.py status
+python scripts/devnet.py check   # сходимость, офлайн узла, догон
+python scripts/devnet.py down
+```
+Каталоги/БД/порты на узел (8501–8504), общий genesis копируется заранее,
+mesh-сиды через `SEED_PEERS`, синхронизация каждые 5 с. Один хост ≠ децентрализация.
+
 ## Ограничения
 
 - Один процесс, без P2P-межхоста. Перезапуск с теми же файлами сохраняет историю.

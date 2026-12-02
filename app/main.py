@@ -24,7 +24,25 @@ limiter = Limiter(key_func=get_remote_address, default_limits=[f"{settings.RATE_
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    import asyncio
+
     await init_db()
+    sync_task = None
+    if settings.seed_peers_list:
+        from chain.p2p import manager
+        from app.services.chain_service import get_chain_service
+        for p in settings.seed_peers_list:
+            manager.add(p, "out")
+        peers = list(settings.seed_peers_list)
+
+        async def _sync_loop():
+            svc = get_chain_service()
+            while True:
+                for p in peers:
+                    await svc.sync_from_peer(p)
+                await asyncio.sleep(5)
+
+        sync_task = asyncio.create_task(_sync_loop())
     # Предобучение классификатора (для холодного старта)
     try:
         from ml.tx_classifier import TransactionClassifier
@@ -37,6 +55,8 @@ async def lifespan(app: FastAPI):
     except Exception:
         pass
     yield
+    if sync_task:
+        sync_task.cancel()
     await close_db()
 
 

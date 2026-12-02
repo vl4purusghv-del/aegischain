@@ -39,8 +39,9 @@
 
 ## Точное следующее действие
 
-1. Реальный 4-процессный devnet (разные порты/данные), прогон отказа/2+2/связи.
+1. BFT-голосование по сети (прекоммиты между узлами, кворум 2/3) поверх sync.
 2. Light client + доверенные checkpoints.
 3. Bulletproofs для компактных range proofs.
 
-Все проверки: `pytest` (188, зелёные), `main.py attack` 16/16, `main.py bft` OK.
+Все проверки: `pytest` (188, зелёные), `main.py attack` 16/16, `main.py bft` OK,
+`scripts/devnet.py check` OK (4 узла).

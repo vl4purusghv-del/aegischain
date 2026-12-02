@@ -81,6 +81,7 @@ class Settings(BaseSettings):
     TENDERLY_PROJECT: str = ""
     TELEGRAM_BOT_TOKEN: str = ""
     TELEGRAM_ALERT_CHAT_ID: str = ""
+    SEED_PEERS: str = ""  # список URL через запятую для devnet-синхронизации
 
     # RPC endpoints (пусто = публичные по умолчанию)
     ETH_RPC_URL: str = "https://eth.llamarpc.com"
@@ -107,6 +108,10 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.APP_ENV == "production"
+
+    @property
+    def seed_peers_list(self) -> list[str]:
+        return [p.strip() for p in self.SEED_PEERS.split(",") if p.strip()]
 
     def ensure_dirs(self) -> None:
         for d in (self.DATA_DIR, self.MODELS_DIR, self.TRAINING_DIR):
