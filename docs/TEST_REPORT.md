@@ -9,7 +9,7 @@
 
 | Команда | Результат |
 |---------|-----------|
-| `pytest` (весь набор, `--timeout=150`) | PASS — 188 тестов |
+| `pytest` (весь набор, `--timeout=150`) | PASS — 189 тестов |
 | `python main.py attack` | 16/16 DEFENDED |
 | `python main.py bft` | OK (4 валидатора: quorum, офлайн, 2+2 halt, recover, double-sign) |
 | `python scripts/devnet.py check` | OK (4 узла: сходимость 3→5, офлайн node3, догон до 5) |
