@@ -19,6 +19,7 @@ python-dotenv==1.0.1
 rich==13.9.2
 typer==0.12.5
 cryptography==43.0.1
+kyber-py==1.2.0
 pycryptodome==3.21.0
 requests==2.32.3
 slowapi==0.1.9

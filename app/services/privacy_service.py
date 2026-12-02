@@ -31,7 +31,7 @@ class PrivacyService:
                 raise ValueError("unknown stealth_id")
             eph_pub, tag = make_stealth_output(kp.pub)
             note = Note(amount=amount, tag=tag, salt=os.urandom(16),
-                        owner_secret=kp.priv.private_bytes_raw())
+                        owner_secret=kp.secret())
             idx = self.pool.deposit(note)
             self.notes[stealth_id].append({"index": idx, "note": note})
             return {

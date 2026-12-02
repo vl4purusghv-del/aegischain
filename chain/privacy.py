@@ -1,12 +1,12 @@
 """
 AegisChain — приватные платежи: stealth-адреса и shielded-пул.
 
-Stealth: одноразовый ключ вывода выводится из ECDH(X25519) эфемерного ключа
-отправителя и scan-ключа получателя → на цепочке выход не линкуется с адресом.
+Stealth: одноразовый выход из гибридного PQ-KEM (X25519 + ML-KEM-768) между
+отправителем и scan-ключом получателя → выход не линкуется с адресом, устойчив
+к квантовому взлому (оба компонента обязательны, анти-downgrade).
 
 Shielded: суммы и владение скрыты за коммитментами в Merkle-дереве; при трате
 раскрывается нота + путь Меркла и публикуется nullifier (против двойной траты).
-Все примитивы — на SHA3/X25519 (пост-квантовые хеши; ECDH — до PQ-KEM в roadmap).
 """
 
 from __future__ import annotations
@@ -14,12 +14,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
-from cryptography.hazmat.primitives.asymmetric.x25519 import (
-    X25519PrivateKey,
-    X25519PublicKey,
-)
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-
+from chain import pq_kem
 from chain.hashing import merkle_proof, merkle_root, sha3, verify_merkle_proof
 
 NOTE_TAG = b"AEGIS-NOTE-v1"
@@ -27,41 +22,39 @@ NULL_TAG = b"AEGIS-NULL-v1"
 STEALTH_TAG = b"AEGIS-STEALTH-v1"
 
 
-# ==================== Stealth ====================
+# ==================== Stealth (гибрид PQ) ====================
 
 @dataclass
 class StealthKeypair:
-    priv: X25519PrivateKey
-    pub: bytes
+    priv: pq_kem.HybridPrivateKey
 
     @classmethod
     def generate(cls) -> "StealthKeypair":
-        priv = X25519PrivateKey.generate()
-        pub = priv.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
-        return cls(priv, pub)
+        return cls(pq_kem.HybridPrivateKey.generate())
+
+    @property
+    def pub(self) -> pq_kem.HybridPublicKey:
+        return self.priv.public()
 
     def scan_public(self) -> str:
-        return self.pub.hex()
+        return self.pub.to_bytes().hex()
 
-    def shared(self, ephemeral_pub: bytes) -> bytes:
-        return self.priv.exchange(X25519PublicKey.from_public_bytes(ephemeral_pub))
-
-
-def make_stealth_output(recipient_scan_pub: bytes) -> tuple[bytes, bytes]:
-    """
-    Отправитель создаёт одноразовый выход.
-    Возвращает (ephemeral_pub, one_time_tag).
-    """
-    eph = X25519PrivateKey.generate()
-    eph_pub = eph.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
-    shared = eph.exchange(X25519PublicKey.from_public_bytes(recipient_scan_pub))
-    tag = sha3(STEALTH_TAG + shared + eph_pub)
-    return eph_pub, tag
+    def secret(self) -> bytes:
+        """Секрет владельца = оба приватных компонента."""
+        return sha3(b"AEGIS-OWNER-v1" + self.priv.x_priv.private_bytes_raw() + self.priv.dk)
 
 
-def recover_stealth_tag(recipient: StealthKeypair, ephemeral_pub: bytes) -> bytes:
-    shared = recipient.shared(ephemeral_pub)
-    return sha3(STEALTH_TAG + shared + ephemeral_pub)
+def make_stealth_output(recipient_scan_pub: pq_kem.HybridPublicKey) -> tuple[bytes, bytes]:
+    """Отправитель создаёт одноразовый выход: (enc-байты, тег)."""
+    enc, shared = pq_kem.encapsulate(recipient_scan_pub)
+    tag = sha3(STEALTH_TAG + shared + enc.to_bytes())
+    return enc.to_bytes(), tag
+
+
+def recover_stealth_tag(recipient: StealthKeypair, enc_bytes: bytes) -> bytes:
+    enc = pq_kem.Encapsulation.from_bytes(enc_bytes)
+    shared = pq_kem.decapsulate(recipient.priv, enc)
+    return sha3(STEALTH_TAG + shared + enc_bytes)
 
 
 # ==================== Shielded notes ====================

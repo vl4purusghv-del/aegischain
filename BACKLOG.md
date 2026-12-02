@@ -26,7 +26,7 @@
 
 ## P2 — расширения
 
-- TODO — PQ-KEM (ML-KEM) для stealth вместо X25519.
+- DONE — PQ-KEM (ML-KEM-768) гибрид для stealth, анти-downgrade, тесты.
 - TODO — Bulletproofs (агрегированные range proofs).
 - TODO — опциональный shielded-путь по умолчанию, memo-шифрование.
 - TODO — межхостовой devnet (если есть инфраструктура).

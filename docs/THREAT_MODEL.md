@@ -35,7 +35,7 @@
 | Путь | Алгоритм | Библиотека | Корень доверия | Статус |
 |------|----------|-----------|----------------|--------|
 | Подпись tx | Ed25519 + WOTS+/MSS(SHA3) | cryptography, свой | адрес=commitment | PQ-путь проверен |
-| Транспорт/stealth | X25519 | cryptography | — | НЕ PQ (roadmap ML-KEM) |
+| Транспорт/stealth | X25519 + ML-KEM-768 (FIPS 203), KDF SHA3 | cryptography, kyber-py 1.2.0 | адресный scan-ключ | PQ-компонент обязателен (анти-downgrade), проверено |
 | Пароли/API-ключи | bcrypt/HMAC-SHA256 | passlib | SECRET_KEY | классич. |
 | Релизы | — | — | — | TODO |
 | Backup | — | — | пароль | TODO |
