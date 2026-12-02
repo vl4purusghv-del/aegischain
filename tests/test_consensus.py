@@ -82,6 +82,33 @@ def test_quorum_not_reached_with_two_of_three(tmp_path):
     assert chain.finalized_height() == 0
 
 
+def test_proposer_rotation(tmp_path):
+    chain, svcs, block = _setup(tmp_path, 3)
+    addrs = sorted(s.key.address for s in svcs)
+    h = block.header.height
+    seq = [svcs[0].proposer(h, r) for r in range(3)]
+    assert seq == [addrs[(h + r) % 3] for r in range(3)]
+    assert len(set(seq)) == 3
+    owner = svcs[0].proposer(h, 0)
+    assert next(s for s in svcs if s.key.address == owner).is_proposer(h, 0)
+
+
+def test_should_view_change_after_timeout(tmp_path):
+    import time
+    chain, svcs, block = _setup(tmp_path, 3)
+    s = svcs[0]
+    h = block.header.height
+    s._touch(h)
+    time.sleep(0.05)
+    assert s.should_view_change(h, timeout=0.01) is True
+    # финализированная высота — не триггерит
+    votes = [x.own_vote(h, block.hash()) for x in svcs]
+    for sv in svcs:
+        for v in votes:
+            sv.receive(v)
+    assert s.should_view_change(h, timeout=0.0) is False
+
+
 def test_weighted_registry_quorum(tmp_path):
     chain, svcs, block = _setup(tmp_path, 2)
     addr = svcs[1].key.address

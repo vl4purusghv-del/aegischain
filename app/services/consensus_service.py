@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from pathlib import Path
 
 import httpx
@@ -32,6 +33,7 @@ class ConsensusService:
         self.key: HybridKeypair | None = None
         self.guard = SignerGuard(self.dir / "guard.json")
         self.rounds: dict[int, int] = {}
+        self.seen: dict[int, float] = {}
         self._load_registry()
         self._load_key()
 
@@ -71,12 +73,36 @@ class ConsensusService:
     def payload(self, height: int, block_hash: str, round_: int) -> bytes:
         return f"AEGIS-VOTE-v1|{self.chain.chain_id}|{height}|{round_}|{block_hash}".encode()
 
+    # ---------------- proposer / view-change ----------------
+
+    def proposer(self, height: int, round_: int) -> str | None:
+        if not self.registry:
+            return None
+        ordered = sorted(self.registry)
+        return ordered[(height + round_) % len(ordered)]
+
+    def is_proposer(self, height: int, round_: int) -> bool:
+        return self.key is not None and self.proposer(height, round_) == self.key.address
+
+    def should_view_change(self, height: int, timeout: float = 6.0) -> bool:
+        if height <= self.chain.finalized_height():
+            return False
+        since = self.seen.get(height)
+        if since is None:
+            self.seen[height] = time.time()
+            return False
+        return (time.time() - since) >= timeout
+
+    def _touch(self, height: int) -> None:
+        self.seen.setdefault(height, time.time())
+
     # ---------------- голосование ----------------
 
     def own_vote(self, height: int, block_hash: str, round_: int | None = None) -> dict | None:
         if not self.enabled:
             return None
         r = self.current_round(height) if round_ is None else round_
+        self._touch(height)
         payload = self.payload(height, block_hash, r)
         digest = sha3(payload)
         try:
@@ -98,6 +124,7 @@ class ConsensusService:
             return {"ok": False, "error": "unknown validator"}
         h, bh = int(vote["height"]), vote["hash"]
         r = int(vote.get("round", 0))
+        self._touch(h)
         if not self.registry[v].verify(self.payload(h, bh, r), vote["signature"]):
             return {"ok": False, "error": "bad signature"}
         if r > self.current_round(h):

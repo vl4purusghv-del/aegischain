@@ -43,6 +43,31 @@ async def lifespan(app: FastAPI):
                 await asyncio.sleep(5)
 
         sync_task = asyncio.create_task(_sync_loop())
+
+    # Автоматический view-change по таймауту (только при включённом консенсусе)
+    async def _view_loop():
+        from app.services.chain_service import get_chain_service
+        while True:
+            await asyncio.sleep(3)
+            try:
+                svc = get_chain_service()
+                cons = svc.consensus()
+                if not cons.enabled:
+                    continue
+                tip = svc.chain.best_block()
+                if not cons.should_view_change(tip.height):
+                    continue
+                r = cons.advance_round(tip.height)
+                if cons.is_proposer(tip.height, r):
+                    from chain.p2p import manager
+                    await manager.broadcast_block(tip.to_dict(), k=16)
+                vote = cons.own_vote(tip.height, tip.hash(), r)
+                if vote:
+                    await cons.broadcast(vote, svc.peer_urls())
+            except Exception:
+                continue
+
+    view_task = asyncio.create_task(_view_loop())
     # Предобучение классификатора (для холодного старта)
     try:
         from ml.tx_classifier import TransactionClassifier
@@ -57,6 +82,8 @@ async def lifespan(app: FastAPI):
     yield
     if sync_task:
         sync_task.cancel()
+    if view_task:
+        view_task.cancel()
     await close_db()
 
 
