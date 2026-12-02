@@ -1,4 +1,14 @@
-# 🛡️ AI Crypto Shield
+# 🛡️ AegisChain
+
+[![CI](https://github.com/vl4purusghv-del/aegischain/actions/workflows/ci.yml/badge.svg)](https://github.com/vl4purusghv-del/aegischain/actions/workflows/ci.yml)
+![License: MIT](https://img.shields.io/badge/license-MIT-green)
+![Python](https://img.shields.io/badge/python-3.11%2B-blue)
+
+**Post-quantum, attack-resistant private blockchain + AI security agents.**
+
+🌐 Лендинг: https://vl4purusghv-del.github.io/aegischain/
+
+> ⚠️ **Devnet.** Не для реальных денег. Собственные тесты — не внешний аудит.
 
 **AI-powered defense layer that protects wallets and users from AI-driven crypto attacks** — transaction risk scoring, phishing detection, smart-contract auditing, behavioral biometrics, and real-time alerts.
 

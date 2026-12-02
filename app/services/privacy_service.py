@@ -85,6 +85,13 @@ class PrivacyService:
             ok = range_proof.verify(proof) and proof.c_sum.hex() == payload["commitment"]
             return {"valid": ok}
 
+    def conf_commit_batch(self, amounts: list[int]) -> list[dict]:
+        return [self.conf_commit(a) for a in amounts]
+
+    def conf_verify_batch(self, items: list[dict]) -> dict:
+        results = [self.conf_verify(i) for i in items]
+        return {"valid": all(r["valid"] for r in results), "results": results}
+
 
 _service: PrivacyService | None = None
 

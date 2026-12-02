@@ -68,3 +68,20 @@ async def conf_verify(payload: dict, user: CurrentUser):
         return get_privacy_service().conf_verify(payload)
     except (KeyError, ValueError) as e:
         raise HTTPException(400, str(e))
+
+
+class ConfBatchReq(BaseModel):
+    amounts: list[float] = Field(min_length=1, max_length=8)
+
+
+@router.post("/confidential/commit-batch")
+async def conf_commit_batch(payload: ConfBatchReq, user: CurrentUser):
+    return get_privacy_service().conf_commit_batch([round(a * UNIT) for a in payload.amounts])
+
+
+@router.post("/confidential/verify-batch")
+async def conf_verify_batch(payload: dict, user: CurrentUser):
+    try:
+        return get_privacy_service().conf_verify_batch(payload.get("items", []))
+    except (KeyError, ValueError) as e:
+        raise HTTPException(400, str(e))

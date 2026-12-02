@@ -148,6 +148,16 @@ def test_lock_unlocks_on_higher_round(tmp_path):
     assert s.locked[h] == (1, other)
 
 
+def test_lock_persists_across_restart(tmp_path):
+    chain, svcs, block = _setup(tmp_path, 3)
+    h = block.header.height
+    svcs[0].own_vote(h, block.hash(), 0, "prevote")
+    s2 = ConsensusService(chain, tmp_path / "n0")  # «рестарт»
+    assert s2.locked[h] == (0, block.hash())
+    v = s2.own_vote(h, "d" * 64, 0, "commit")
+    assert v["hash"] == block.hash()
+
+
 def test_weighted_registry_quorum(tmp_path):
     chain, svcs, block = _setup(tmp_path, 2)
     addr = svcs[1].key.address

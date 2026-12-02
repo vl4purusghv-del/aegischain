@@ -22,8 +22,10 @@
 - DONE — compose для Docker-сети (конфиг готов; демон не запущен — прогон не выполнялся).
 - DONE — межконтейнерный Docker devnet (bridge-сеть, 4 узла): split→finality stall→heal resume, e2e OK.
 - DONE — CI-джоба devnet (Linux, нативный запуск) + pinned deps (aiosqlite, email-validator, bcrypt 4.0.1).
-- DONE — lock/unlock при view-change (Tendermint-подобная блокировка).
-- TODO — межхостовой (2 машины).
+- DONE — персистентный лок (locks.json) + тест рестарта/клона.
+- DONE — batched confidential commit/verify (пакетно, независимые proof).
+- DONE — GitHub Pages лендинг + README-бейджи/дисклеймер.
+- TODO — истинные Bulletproofs (агрегация), межхостовой прогон.
 - TODO — защита валидатора от двойного подписания после failover/клона (guard готов, нужен сетевой слой).
 
 ## P1 — продукт

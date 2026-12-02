@@ -70,6 +70,19 @@ async def test_api_confidential_commit_verify(auth_client):
 
 
 @pytest.mark.asyncio
+async def test_api_confidential_batch(auth_client):
+    r = await auth_client.post("/api/v1/privacy/confidential/commit-batch", json={"amounts": [1, 2, 3]})
+    assert r.status_code == 200
+    items = r.json()
+    assert len(items) == 3
+    v = await auth_client.post("/api/v1/privacy/confidential/verify-batch", json={"items": items})
+    assert v.json()["valid"] is True
+    items[0]["commitment"] = rp._serialize(rp.commit(9, 1)).hex()
+    v = await auth_client.post("/api/v1/privacy/confidential/verify-batch", json={"items": items})
+    assert v.json()["valid"] is False
+
+
+@pytest.mark.asyncio
 async def test_api_confidential_tamper(auth_client):
     r = await auth_client.post("/api/v1/privacy/confidential/commit", json={"amount": 5})
     body = r.json()
