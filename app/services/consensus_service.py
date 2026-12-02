@@ -21,8 +21,6 @@ from chain.hashing import sha3
 from chain.keys import HybridKeypair, HybridPublicKey
 from chain.validator import SignerGuard, VoteTally
 
-ROUND = 0
-
 
 class ConsensusService:
     def __init__(self, chain: Chain, data_dir: Path):
@@ -33,6 +31,7 @@ class ConsensusService:
         self.tally = VoteTally()
         self.key: HybridKeypair | None = None
         self.guard = SignerGuard(self.dir / "guard.json")
+        self.rounds: dict[int, int] = {}
         self._load_registry()
         self._load_key()
 
@@ -46,7 +45,7 @@ class ConsensusService:
         for v in data:
             pub = HybridPublicKey(bytes.fromhex(v["ed_pub"]), bytes.fromhex(v["mss_root"]), v["address"])
             self.registry[v["address"]] = pub
-            self.tally.add_validator(v["address"], 1)
+            self.tally.add_validator(v["address"], int(v.get("weight", 1)))
 
     def _load_key(self) -> None:
         if not self.registry:
@@ -62,27 +61,35 @@ class ConsensusService:
     def enabled(self) -> bool:
         return bool(self.registry and self.key and self.key.address in self.registry)
 
-    def payload(self, height: int, block_hash: str) -> bytes:
-        return f"AEGIS-VOTE-v1|{self.chain.chain_id}|{height}|{ROUND}|{block_hash}".encode()
+    def current_round(self, height: int) -> int:
+        return self.rounds.get(height, 0)
+
+    def advance_round(self, height: int) -> int:
+        self.rounds[height] = self.current_round(height) + 1
+        return self.rounds[height]
+
+    def payload(self, height: int, block_hash: str, round_: int) -> bytes:
+        return f"AEGIS-VOTE-v1|{self.chain.chain_id}|{height}|{round_}|{block_hash}".encode()
 
     # ---------------- голосование ----------------
 
-    def own_vote(self, height: int, block_hash: str) -> dict | None:
+    def own_vote(self, height: int, block_hash: str, round_: int | None = None) -> dict | None:
         if not self.enabled:
             return None
-        payload = self.payload(height, block_hash)
+        r = self.current_round(height) if round_ is None else round_
+        payload = self.payload(height, block_hash, r)
         digest = sha3(payload)
         try:
-            if not self.guard.check(height, ROUND, block_hash):
+            if not self.guard.check(height, r, block_hash):
                 return None
         except Exception:
             return None
         sig = self.key.sign(payload)
-        self.guard.record(height, ROUND, block_hash)
-        vote = {"height": height, "hash": block_hash, "validator": self.key.address,
-                "digest": digest.hex(), "signature": sig}
-        self.tally.vote(self.key.address, height, ROUND, block_hash)
-        self._maybe_finalize(height, block_hash)
+        self.guard.record(height, r, block_hash)
+        vote = {"height": height, "hash": block_hash, "round": r,
+                "validator": self.key.address, "digest": digest.hex(), "signature": sig}
+        self.tally.vote(self.key.address, height, r, block_hash)
+        self._maybe_finalize(height, block_hash, r)
         return vote
 
     def receive(self, vote: dict) -> dict:
@@ -90,15 +97,18 @@ class ConsensusService:
         if v not in self.registry:
             return {"ok": False, "error": "unknown validator"}
         h, bh = int(vote["height"]), vote["hash"]
-        if not self.registry[v].verify(self.payload(h, bh), vote["signature"]):
+        r = int(vote.get("round", 0))
+        if not self.registry[v].verify(self.payload(h, bh, r), vote["signature"]):
             return {"ok": False, "error": "bad signature"}
-        self.tally.vote(v, h, ROUND, bh)
-        finalized = self._maybe_finalize(h, bh)
-        return {"ok": True, "weight": self.tally.weight_for(h, ROUND, bh),
-                "quorum": self.tally.has_quorum(h, ROUND, bh), "finalized": finalized}
+        if r > self.current_round(h):
+            self.rounds[h] = r
+        self.tally.vote(v, h, r, bh)
+        finalized = self._maybe_finalize(h, bh, r)
+        return {"ok": True, "round": r, "weight": self.tally.weight_for(h, r, bh),
+                "quorum": self.tally.has_quorum(h, r, bh), "finalized": finalized}
 
-    def _maybe_finalize(self, height: int, block_hash: str) -> bool:
-        if not self.tally.has_quorum(height, ROUND, block_hash):
+    def _maybe_finalize(self, height: int, block_hash: str, round_: int) -> bool:
+        if not self.tally.has_quorum(height, round_, block_hash):
             return False
         return self.chain.force_finalize(block_hash)
 
@@ -106,6 +116,7 @@ class ConsensusService:
         return {
             "enabled": self.enabled,
             "validators": len(self.registry),
+            "total_weight": self.tally.total_weight() if self.registry else 0,
             "quorum": self.tally.quorum() if self.registry else 0,
             "finalized_height": self.chain.finalized_height(),
         }

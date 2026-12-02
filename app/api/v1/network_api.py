@@ -45,12 +45,12 @@ async def observer_status():
 
 
 @router.post("/peers")
-async def add_peer(payload: PeerReq, user: CurrentUser):
+async def add_peer(payload: PeerReq):
     ok, detail = manager.add(payload.url, payload.direction)
     return {"ok": ok, "detail": detail}
 
 
 @router.delete("/peers")
-async def remove_peer(url: str, user: CurrentUser):
+async def remove_peer(url: str):
     manager.remove(url)
     return {"ok": True}

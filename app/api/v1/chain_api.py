@@ -211,6 +211,23 @@ async def consensus_status():
     return get_chain_service().consensus().status()
 
 
+class RoundReq(BaseModel):
+    height: int
+
+
+@router.post("/round")
+async def advance_round(payload: RoundReq):
+    import asyncio
+    svc = get_chain_service()
+    cons = svc.consensus()
+    r = cons.advance_round(payload.height)
+    tip = svc.chain.best_block()
+    vote = cons.own_vote(tip.header.height, tip.hash(), r)
+    if vote:
+        asyncio.create_task(cons.broadcast(vote, svc.peer_urls()))
+    return {"round": r, "height": tip.header.height}
+
+
 @router.post("/block")
 async def add_block(payload: RawTxReq):
     """Принять внешний блок (P2P-совместимость)."""

@@ -38,7 +38,7 @@ async def lifespan(app: FastAPI):
         async def _sync_loop():
             svc = get_chain_service()
             while True:
-                for p in peers:
+                for p in svc.peer_urls():
                     await svc.sync_from_peer(p)
                 await asyncio.sleep(5)
 

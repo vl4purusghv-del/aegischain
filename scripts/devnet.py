@@ -157,8 +157,49 @@ def check():
     print("node3 caught up to:", caught, "target", live[0])
     ok3 = caught >= live[0]
 
-    print("RESULT", "OK" if (ok1 and ok2 and ok3 and ok1f) else "FAIL", "| finality:", ok1f)
-    return 0 if (ok1 and ok2 and ok3 and ok1f) else 1
+    # --- раздел 2+2: финальность должна остановиться ---
+    def url(p):
+        return f"http://127.0.0.1:{p}"
+
+    def rm_peer(port, peer):
+        httpx.delete(url(port) + "/api/v1/network/peers", params={"url": url(peer)}, timeout=3)
+
+    def add_peer(port, peer):
+        httpx.post(url(port) + "/api/v1/network/peers", json={"url": url(peer)}, timeout=3)
+
+    groups = [{0, 1}, {2, 3}]
+    for grp in groups:
+        for a in grp:
+            for b in set(range(4)) - grp:
+                rm_peer(PORTS[a], PORTS[b])
+    time.sleep(2)
+    base_h = _height(PORTS[0])
+    for _ in range(2):
+        httpx.post(base + "/api/v1/chain/mine", headers=h)
+    time.sleep(12)
+    hA = max(_height(PORTS[0]), _height(PORTS[1]))
+    hB = max(_height(PORTS[2]), _height(PORTS[3]))
+    fin_split = max(httpx.get(url(p) + "/api/v1/chain/info", timeout=3).json()["finalized_height"] for p in PORTS)
+    print("partition A/B heights:", hA, hB, "finalized:", fin_split)
+    ok4 = hA > base_h and hB == base_h and fin_split <= live[0]
+
+    # --- лечение + новый раунд ---
+    for a in range(4):
+        for b in range(4):
+            if a != b:
+                add_peer(PORTS[a], PORTS[b])
+    time.sleep(6)
+    for p in PORTS:
+        httpx.post(url(p) + "/api/v1/chain/round", json={"height": hA}, timeout=3)
+    time.sleep(14)
+    fin_after = httpx.get(url(PORTS[0]) + "/api/v1/chain/info", timeout=3).json()["finalized_height"]
+    print("after heal finalized:", fin_after)
+    ok5 = fin_after >= base_h + 1
+
+    ok = ok1 and ok1f and ok2 and ok3 and ok4 and ok5
+    print("RESULT", "OK" if ok else "FAIL",
+          f"| finality={ok1f} split_halt={ok4} heal_resume={ok5}")
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":
