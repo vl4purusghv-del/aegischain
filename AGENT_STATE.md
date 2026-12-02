@@ -41,11 +41,13 @@
   финальность по сети (`force_finalize`), SignerGuard на узел. Devnet e2e:
   finalized=3 на всех узлах, офлайн/догон.
 
+- **Docker-сеть:** `docker-compose.devnet.yml` + `up-docker/check-docker/down-docker`; **прогнано межконтейнерно**: split→finality stall→heal 7, OK. Deps запинены.
+
 ## Точное следующее действие
 
-1. View-change и раунды (сейчас раунд фиксирован), weighted set.
-2. Межхостовой прогон (не только localhost).
-3. Bulletproofs для range proofs.
+1. Зафиксировать результат docker-прогона; CI-джоба devnet.
+2. Lock/unlock при view-change.
+3. Bulletproofs.
 
 Все проверки: `pytest` (191), `main.py attack` 16/16, `main.py bft` OK,
 `scripts/devnet.py check` OK (финальность по кворуму).

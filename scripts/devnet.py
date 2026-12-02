@@ -22,7 +22,40 @@ import httpx
 
 ROOT = Path(__file__).resolve().parent.parent
 BASE = ROOT / "data" / "devnet"
-PORTS = [8501, 8502, 8503, 8504]
+PORTS = [int(x) for x in os.getenv("DEVNET_PORTS", "8501,8502,8503,8504").split(",")]
+DOCKER = os.getenv("DEVNET_DOCKER") == "1"
+
+
+def _kill(pid: int | None):
+    if pid is None:
+        return
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
+    else:
+        import signal
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+
+
+def _stop_node(i: int):
+    if DOCKER:
+        subprocess.run(["docker", "compose", "-f", "docker-compose.devnet.yml", "stop", f"n{i}"],
+                       cwd=ROOT, capture_output=True)
+        return
+    _kill(_pid(i))
+
+
+def _start_node(i: int):
+    if DOCKER:
+        subprocess.run(["docker", "compose", "-f", "docker-compose.devnet.yml", "start", f"n{i}"],
+                       cwd=ROOT, capture_output=True)
+        return
+    log = BASE / f"n{i}.log"
+    p = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(PORTS[i])],
+                         cwd=ROOT, env=_env(i), stdout=open(log, "w"), stderr=subprocess.STDOUT)
+    (BASE / f"n{i}.pid").write_text(str(p.pid))
 
 
 def _env(i: int) -> dict:
@@ -91,7 +124,7 @@ def down():
     for i in range(len(PORTS)):
         pid = _pid(i)
         if pid:
-            subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
+            _kill(pid)
             (BASE / f"n{i}.pid").unlink(missing_ok=True)
     print("stopped")
 
@@ -118,8 +151,9 @@ def _height(port: int) -> int:
     return httpx.get(f"http://127.0.0.1:{port}/api/v1/chain/info", timeout=3).json()["height"]
 
 
-def check():
-    up()
+def check(start: bool = True):
+    if start:
+        up()
     base = f"http://127.0.0.1:{PORTS[0]}"
     for p in PORTS:
         _wait(p)
@@ -137,7 +171,7 @@ def check():
     ok1f = any(f >= 1 for f in fin)
 
     # отказ узла 3
-    subprocess.run(["taskkill", "/F", "/PID", str(_pid(3))], capture_output=True)
+    _stop_node(3)
     for _ in range(2):
         httpx.post(base + "/api/v1/chain/mine", headers=h)
     time.sleep(12)
@@ -147,10 +181,7 @@ def check():
 
     # вернуть узел 3 и дождаться догона
     i = 3
-    log = BASE / f"n{i}.log"
-    p = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(PORTS[i])],
-                         cwd=ROOT, env=_env(i), stdout=open(log, "w"), stderr=subprocess.STDOUT)
-    (BASE / f"n{i}.pid").write_text(str(p.pid))
+    _start_node(3)
     _wait(PORTS[i])
     time.sleep(12)
     caught = _height(PORTS[i])
@@ -161,17 +192,20 @@ def check():
     def url(p):
         return f"http://127.0.0.1:{p}"
 
-    def rm_peer(port, peer):
-        httpx.delete(url(port) + "/api/v1/network/peers", params={"url": url(peer)}, timeout=3)
+    def purl(i):
+        return f"http://n{i}:8443" if DOCKER else url(PORTS[i])
 
-    def add_peer(port, peer):
-        httpx.post(url(port) + "/api/v1/network/peers", json={"url": url(peer)}, timeout=3)
+    def rm_peer(i, j):
+        httpx.delete(url(PORTS[i]) + "/api/v1/network/peers", params={"url": purl(j)}, timeout=3)
+
+    def add_peer(i, j):
+        httpx.post(url(PORTS[i]) + "/api/v1/network/peers", json={"url": purl(j)}, timeout=3)
 
     groups = [{0, 1}, {2, 3}]
     for grp in groups:
         for a in grp:
             for b in set(range(4)) - grp:
-                rm_peer(PORTS[a], PORTS[b])
+                rm_peer(a, b)
     time.sleep(2)
     base_h = _height(PORTS[0])
     for _ in range(2):
@@ -187,7 +221,7 @@ def check():
     for a in range(4):
         for b in range(4):
             if a != b:
-                add_peer(PORTS[a], PORTS[b])
+                add_peer(a, b)
     time.sleep(6)
     rounds = [httpx.get(url(p) + "/api/v1/chain/consensus", timeout=3).json().get("round", 0) for p in PORTS]
     target_round = max(rounds) + 1
@@ -204,6 +238,21 @@ def check():
     return 0 if ok else 1
 
 
+def up_docker():
+    _prepare_genesis()
+    subprocess.run(["docker", "compose", "-f", "docker-compose.devnet.yml", "up", "-d", "--build"], cwd=ROOT)
+
+
+def down_docker():
+    subprocess.run(["docker", "compose", "-f", "docker-compose.devnet.yml", "down"], cwd=ROOT)
+
+
+def check_docker():
+    return check(start=False)
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "status"
-    sys.exit({"up": up, "down": down, "status": status, "check": check}[cmd]() or 0)
+    sys.exit({"up": up, "down": down, "status": status, "check": check,
+              "up-docker": up_docker, "down-docker": down_docker,
+              "check-docker": check_docker}[cmd]() or 0)

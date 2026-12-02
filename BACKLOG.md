@@ -20,7 +20,9 @@
 - DONE — АВТО- view-change по таймауту + ротация proposer; e2e heal восстанавливает финальность без ручного триггера.
 - DONE — фазы prevote/commit (финальность только по commit-кворуму), детерминированная реконсиляция раунда.
 - DONE — compose для Docker-сети (конфиг готов; демон не запущен — прогон не выполнялся).
-- TODO — межхостовой прогон (Docker/2 машины); lock/unlock при view-change.
+- DONE — межконтейнерный Docker devnet (bridge-сеть, 4 узла): split→finality stall→heal resume, e2e OK.
+- DONE — CI-джоба devnet (Linux, нативный запуск) + pinned deps (aiosqlite, email-validator, bcrypt 4.0.1).
+- TODO — lock/unlock при view-change; межхостовой (2 машины).
 - TODO — защита валидатора от двойного подписания после failover/клона (guard готов, нужен сетевой слой).
 
 ## P1 — продукт

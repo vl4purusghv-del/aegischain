@@ -77,9 +77,15 @@ mesh-сиды через `SEED_PEERS`, синхронизация каждые 5
 ## Docker-сеть (опционально)
 
 `docker-compose.devnet.yml` поднимает те же 4 узла в bridge-сети (порты 8601–8604).
-Сначала подготовьте `data/devnet/shared` (см. выше), затем
-`docker compose -f docker-compose.devnet.yml up --build`.
-В текущей среде Docker-демон не запущен — конфиг подготовлен, прогон не выполнялся.
+Прогнано: раздел 2+2 стопорит финальность, лечение + реконсиляция поднимает до 7 — OK.
+```powershell
+$env:PYTHONPATH="$PWD"
+python scripts/devnet.py up; python scripts/devnet.py down   # подготовить shared genesis
+$env:DEVNET_DOCKER="1"; $env:DEVNET_PORTS="8601,8602,8603,8604"
+python scripts/devnet.py up-docker
+python scripts/devnet.py check-docker
+python scripts/devnet.py down-docker
+```
 
 ## Ограничения
 
