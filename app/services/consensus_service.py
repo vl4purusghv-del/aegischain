@@ -34,6 +34,7 @@ class ConsensusService:
         self.guard = SignerGuard(self.dir / "guard.json")
         self.rounds: dict[int, int] = {}
         self.seen: dict[int, float] = {}
+        self.locked: dict[int, tuple[int, str]] = {}
         self._load_registry()
         self._load_key()
 
@@ -109,11 +110,20 @@ class ConsensusService:
 
     # ---------------- голосование ----------------
 
+    def _lock_effect(self, height: int, round_: int, block_hash: str) -> str:
+        """Tendermint-подобная блокировка: не голосуем разные блоки в одном раунде."""
+        lk = self.locked.get(height)
+        if lk is None or lk[1] == block_hash or round_ > lk[0]:
+            self.locked[height] = (round_, block_hash)
+            return block_hash
+        return lk[1]
+
     def own_vote(self, height: int, block_hash: str, round_: int | None = None,
                  phase: str = "prevote") -> dict | None:
         if not self.enabled:
             return None
         r = self.current_round(height) if round_ is None else round_
+        block_hash = self._lock_effect(height, r, block_hash)
         self._touch(height)
         eff = self._rkey(r, phase)
         payload = self.payload(height, block_hash, r, phase)
@@ -146,6 +156,10 @@ class ConsensusService:
         if r > self.current_round(h):
             self.rounds[h] = r
         self.tally.vote(v, h, eff, bh)
+        if phase == "prevote" and self.tally.has_quorum(h, eff, bh):
+            lk = self.locked.get(h)
+            if lk is None or r >= lk[0]:
+                self.locked[h] = (r, bh)
         if phase == "commit":
             finalized = self._maybe_finalize(h, bh, r)
         else:
@@ -176,6 +190,7 @@ class ConsensusService:
             "round": r,
             "prevote_weight": self.tally.weight_for(tip.header.height, self._rkey(r, "prevote"), tip.hash()),
             "commit_weight": self.tally.weight_for(tip.header.height, self._rkey(r, "commit"), tip.hash()),
+            "locked": self.locked.get(tip.header.height, (None, None))[1],
         }
 
     async def broadcast(self, vote: dict, peers: list[str]) -> None:

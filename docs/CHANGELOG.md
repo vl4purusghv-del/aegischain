@@ -20,6 +20,7 @@
 - `GET /chain/blocks/range`, `POST /chain/sync`, периодическая синхронизация по `SEED_PEERS`.
 - Доверенные checkpoints: `POST/GET /chain/checkpoint`, `GET /chain/checkpoint/verify` (light-client база).
 - Сетевые BFT-голоса: `POST /chain/vote`, `GET /chain/consensus`; финальность по кворуму 2/3, SignerGuard.
+- Lock/unlock при view-change.
 - View-change: раунды (`POST /chain/round`), weighted registry; e2e раздел 2+2 halt → heal → resume.
 - Персистентность сервиса; тест рестарта; observer-тесты; wallet-backup-тесты.
 - Границы MAX±1, premine-cap, capacity, state-root, snapshot-тесты.

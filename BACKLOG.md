@@ -22,7 +22,8 @@
 - DONE — compose для Docker-сети (конфиг готов; демон не запущен — прогон не выполнялся).
 - DONE — межконтейнерный Docker devnet (bridge-сеть, 4 узла): split→finality stall→heal resume, e2e OK.
 - DONE — CI-джоба devnet (Linux, нативный запуск) + pinned deps (aiosqlite, email-validator, bcrypt 4.0.1).
-- TODO — lock/unlock при view-change; межхостовой (2 машины).
+- DONE — lock/unlock при view-change (Tendermint-подобная блокировка).
+- TODO — межхостовой (2 машины).
 - TODO — защита валидатора от двойного подписания после failover/клона (guard готов, нужен сетевой слой).
 
 ## P1 — продукт

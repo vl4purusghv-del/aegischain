@@ -126,6 +126,28 @@ def test_should_view_change_after_timeout(tmp_path):
     assert s.should_view_change(h, timeout=0.0) is False
 
 
+def test_lock_keeps_same_block_same_round(tmp_path):
+    chain, svcs, block = _setup(tmp_path, 3)
+    s = svcs[0]
+    h = block.header.height
+    assert s.own_vote(h, block.hash(), 0, "prevote") is not None
+    other = "b" * 64
+    # тот же раунд другой блок — голосуем за заблокированный
+    v = s.own_vote(h, other, 0, "commit")
+    assert v["hash"] == block.hash()
+
+
+def test_lock_unlocks_on_higher_round(tmp_path):
+    chain, svcs, block = _setup(tmp_path, 3)
+    s = svcs[0]
+    h = block.header.height
+    s.own_vote(h, block.hash(), 0, "prevote")
+    other = "c" * 64
+    v = s.own_vote(h, other, 1, "prevote")
+    assert v["hash"] == other
+    assert s.locked[h] == (1, other)
+
+
 def test_weighted_registry_quorum(tmp_path):
     chain, svcs, block = _setup(tmp_path, 2)
     addr = svcs[1].key.address
