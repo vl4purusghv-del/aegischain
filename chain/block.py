@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import time
 from dataclasses import dataclass, field
 
@@ -11,7 +12,7 @@ from chain.transaction import Transaction
 
 GENESIS_PREV = "0" * 64
 MAX_TARGET_BITS = 3           # минимальная сложность (devnet)
-MAX_DIFFICULTY = 6            # потолок сложности
+MAX_DIFFICULTY = int(os.getenv("DEVNET_MAX_DIFFICULTY", "6"))
 TARGET_BLOCK_SECONDS = 15
 RETARGET_INTERVAL = 10
 MAX_FUTURE_DRIFT = 120        # секунд в будущее

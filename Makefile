@@ -31,3 +31,7 @@ coverage:
 .PHONY: attack
 attack:
 	python main.py attack
+
+.PHONY: bench
+bench:
+	python scripts/bench.py 15
