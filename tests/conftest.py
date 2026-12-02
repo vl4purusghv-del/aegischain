@@ -34,7 +34,7 @@ async def _fresh_db():
     for sub in ("behavioral_profiles", "wallet_profiles"):
         shutil.rmtree(settings.DATA_DIR / sub, ignore_errors=True)
     # сброс персистентной цепочки и синглтона сервиса
-    for name in ("chain_state.json", "node_keys.json"):
+    for name in ("chain_state.json", "node_keys.json", "checkpoints.json"):
         (settings.DATA_DIR / name).unlink(missing_ok=True)
     try:
         import app.services.chain_service as cs

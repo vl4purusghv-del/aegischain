@@ -4,6 +4,7 @@ AegisChain — сервис узла (синглтон в памяти): цеп�
 
 from __future__ import annotations
 
+import json
 import os
 import threading
 
@@ -58,6 +59,39 @@ class ChainService:
             self._save()
         self.mempool = Mempool()
         self._save()
+
+    def _cp_path(self):
+        return self._dir / "checkpoints.json"
+
+    def _load_cp(self) -> list[dict]:
+        p = self._cp_path()
+        if p.exists():
+            try:
+                return json.loads(p.read_text(encoding="utf-8"))
+            except Exception:
+                return []
+        return []
+
+    def add_checkpoint(self) -> dict:
+        with self._lock:
+            tip = self.chain.best_block()
+            cp = {"height": tip.header.height, "hash": tip.hash(),
+                  "finalized_height": self.chain.finalized_height()}
+            cps = self._load_cp()
+            if not any(c["height"] == cp["height"] and c["hash"] == cp["hash"] for c in cps):
+                cps.append(cp)
+                self._cp_path().write_text(json.dumps(cps), encoding="utf-8")
+            return cp
+
+    def list_checkpoints(self) -> list[dict]:
+        return self._load_cp()
+
+    def verify_checkpoint(self, height: int, block_hash: str) -> bool:
+        with self._lock:
+            for bh in self.chain.height_index.get(height, []):
+                if bh == block_hash:
+                    return True
+            return False
 
     def _save(self) -> None:
         import json

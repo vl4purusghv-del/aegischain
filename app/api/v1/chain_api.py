@@ -97,6 +97,26 @@ async def tx_receipt(txid: str):
     return st
 
 
+class CheckpointReq(BaseModel):
+    height: int
+    hash: str
+
+
+@router.get("/checkpoints")
+async def checkpoints():
+    return get_chain_service().list_checkpoints()
+
+
+@router.post("/checkpoint")
+async def add_checkpoint(user: CurrentUser):
+    return get_chain_service().add_checkpoint()
+
+
+@router.get("/checkpoint/verify")
+async def verify_checkpoint(height: int, hash: str):
+    return {"ok": get_chain_service().verify_checkpoint(height, hash)}
+
+
 @router.post("/wallet", status_code=status.HTTP_201_CREATED)
 async def create_wallet(user: CurrentUser):
     svc = get_chain_service()

@@ -35,6 +35,10 @@ curl -X POST localhost:8443/api/v1/chain/wallet  -H "Authorization: Bearer $TOKE
 curl -X POST localhost:8443/api/v1/chain/faucet  -H "Authorization: Bearer $TOKEN" -d '{"address":"<addr>"}'
 curl -X POST localhost:8443/api/v1/chain/mine    -H "Authorization: Bearer $TOKEN"
 curl       localhost:8443/api/v1/chain/supply-audit
+
+# доверенные checkpoints (для light client; доверие явное)
+curl -X POST localhost:8443/api/v1/chain/checkpoint -H "Authorization: Bearer $TOKEN"
+curl       localhost:8443/api/v1/chain/checkpoints
 ```
 
 ## Персистентность

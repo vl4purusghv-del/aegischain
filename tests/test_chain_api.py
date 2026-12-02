@@ -76,6 +76,18 @@ async def test_chain_info_has_finality(auth_client):
 
 
 @pytest.mark.asyncio
+async def test_checkpoint_flow(auth_client):
+    await auth_client.post("/api/v1/chain/mine")
+    cp = (await auth_client.post("/api/v1/chain/checkpoint")).json()
+    lst = (await auth_client.get("/api/v1/chain/checkpoints")).json()
+    assert any(c["hash"] == cp["hash"] for c in lst)
+    r = await auth_client.get(f"/api/v1/chain/checkpoint/verify?height={cp['height']}&hash={cp['hash']}")
+    assert r.json()["ok"] is True
+    r = await auth_client.get(f"/api/v1/chain/checkpoint/verify?height={cp['height']}&hash={'0'*64}")
+    assert r.json()["ok"] is False
+
+
+@pytest.mark.asyncio
 async def test_tx_status_lifecycle(auth_client):
     a = (await auth_client.post("/api/v1/chain/wallet")).json()["address"]
     b = (await auth_client.post("/api/v1/chain/wallet")).json()["address"]

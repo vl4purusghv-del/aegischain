@@ -18,6 +18,7 @@
 - `chain/bft_sim.py` + `main.py bft`: безопасность/прогресс при <1/3 Byzantine.
 - `scripts/devnet.py`: 4-узловой локальный devnet + e2e проверка сходимости/офлайна/догона.
 - `GET /chain/blocks/range`, `POST /chain/sync`, периодическая синхронизация по `SEED_PEERS`.
+- Доверенные checkpoints: `POST/GET /chain/checkpoint`, `GET /chain/checkpoint/verify` (light-client база).
 - Персистентность сервиса; тест рестарта; observer-тесты; wallet-backup-тесты.
 - Границы MAX±1, premine-cap, capacity, state-root, snapshot-тесты.
 - AGENT_STATE / BACKLOG / THREAT_MODEL / RUNBOOK / TEST_REPORT.
