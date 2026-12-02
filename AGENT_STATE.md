@@ -37,11 +37,15 @@
 - **BFT-симуляция:** 4 валидатора, quorum/офлайн/2+2 halt/recover/double-sign
   (`python main.py bft`), SignerGuard + VoteTally.
 
+- **Сетевые BFT-голоса:** подписанные прекоммиты через `/chain/vote`, кворум 2/3,
+  финальность по сети (`force_finalize`), SignerGuard на узел. Devnet e2e:
+  finalized=3 на всех узлах, офлайн/догон.
+
 ## Точное следующее действие
 
-1. BFT-голосование по сети (прекоммиты между узлами, кворум 2/3) поверх sync.
-2. Light client + доверенные checkpoints.
-3. Bulletproofs для компактных range proofs.
+1. View-change и раунды (сейчас раунд фиксирован), weighted set.
+2. Межхостовой прогон (не только localhost).
+3. Bulletproofs для range proofs.
 
-Все проверки: `pytest` (188, зелёные), `main.py attack` 16/16, `main.py bft` OK,
-`scripts/devnet.py check` OK (4 узла).
+Все проверки: `pytest` (191), `main.py attack` 16/16, `main.py bft` OK,
+`scripts/devnet.py check` OK (финальность по кворуму).
