@@ -9,8 +9,9 @@
 
 | Команда | Результат |
 |---------|-----------|
-| `pytest` (весь набор, `--timeout=120`) | PASS — 173 теста |
+| `pytest` (весь набор, `--timeout=150`) | PASS — 188 тестов |
 | `python main.py attack` | 16/16 DEFENDED |
+| `python main.py bft` | OK (4 валидатора: quorum, офлайн, 2+2 halt, recover, double-sign) |
 | Живой рестарт: mine → стоп → старт → баланс | `balance=10000000000`, `height=1`, `supply_ok=True` |
 
 ## Свойства

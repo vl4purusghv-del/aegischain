@@ -22,6 +22,7 @@ python main.py server
 ```powershell
 python -m pytest
 python main.py attack
+python main.py bft        # BFT-симуляция 4 валидаторов
 ```
 
 ## Деньги и цепочка (API)

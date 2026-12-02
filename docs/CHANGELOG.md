@@ -15,6 +15,7 @@
 - `chain/validator.py`: SignerGuard (анти-эквивокация, персистентно), VoteTally (2/3 кворум).
 - `chain/pq_kem.py`: гибрид X25519+ML-KEM-768 для stealth, анти-downgrade, тесты.
 - Статусы/квитанции транзакций (submitted/mined/finalized).
+- `chain/bft_sim.py` + `main.py bft`: безопасность/прогресс при <1/3 Byzantine.
 - Персистентность сервиса; тест рестарта; observer-тесты; wallet-backup-тесты.
 - Границы MAX±1, premine-cap, capacity, state-root, snapshot-тесты.
 - AGENT_STATE / BACKLOG / THREAT_MODEL / RUNBOOK / TEST_REPORT.

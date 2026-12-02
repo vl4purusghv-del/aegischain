@@ -97,9 +97,24 @@ def run_attack():
     sys.exit(0 if ok == len(res) else 1)
 
 
+def run_bft():
+    """Прогон BFT-симуляции 4 валидаторов."""
+    from chain.bft_sim import run_all
+
+    out = run_all()
+    print("\n=== BFT SIM (4 validators) ===\n")
+    for k, v in out.items():
+        print(f"  {k}: {v}")
+    ok = (out["all_online"]["quorum"] and out["split_2_2"]["halted"]
+          and out["recover"]["quorum"] and out["double_sign"]["detected"])
+    print("\nOK" if ok else "\nFAILED")
+    sys.exit(0 if ok else 1)
+
+
 def main():
     cmd = sys.argv[1].lower() if len(sys.argv) > 1 else "server"
-    {"server": run_server, "demo": run_demo, "test": run_test, "attack": run_attack}.get(cmd, run_server)()
+    {"server": run_server, "demo": run_demo, "test": run_test,
+     "attack": run_attack, "bft": run_bft}.get(cmd, run_server)()
 
 
 if __name__ == "__main__":
